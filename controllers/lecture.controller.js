@@ -1,4 +1,8 @@
+import fs from "fs";
 import Lecture from "../models/lecture.model.js";
+import LecturePurchase from "../models/lecturePurchase.model.js";
+import UserProgress from "../models/UserProgress.js";
+import { sendCourseUpdateNotification } from "./notification.controller.js";
 const processUploadLocal = (fileObj, folder, baseUrl) => {
   const localPath = `/uploads/${folder}/${fileObj.filename}`;
   return {
@@ -28,7 +32,7 @@ export const createLecture = async (req, res) => {
       quizId
     } = req.body;
 
-    if (!course || !topic || !srNo || !title || !duration) {
+    if (!course || !topic || !srNo || !title) {
       return res.status(400).json({ message: "Required fields missing" });
     }
 
@@ -56,7 +60,7 @@ export const createLecture = async (req, res) => {
       topic,
       srNo,
       title,
-      duration,
+      duration: duration || "",
       description,
       privacy,
       isActive,
