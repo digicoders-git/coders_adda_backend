@@ -216,6 +216,7 @@ export const getEbooksByCategoryName = async (req, res) => {
     // Find ebooks matching the category ID
     // Note: Ebook is already imported at the top of this file
     const ebooks = await Ebook.find({ category: category._id, isActive: true })
+      .populate("category", "name")
       .sort({ createdAt: -1 });
 
     return res.status(200).json({

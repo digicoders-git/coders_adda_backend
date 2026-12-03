@@ -314,6 +314,7 @@ export const getSingleCourse = async (req, res) => {
           duration: l.duration,
           lectureSrNo: l.srNo, // Frontend expects .lectureSrNo
           isLocked: l.privacy === "locked", // Map privacy to isLocked
+          price: l.price || 0,
           pdfUrl: l.resource?.url || "", // Map resource to pdfUrl
           videoUrl: l.video?.url || "",
           thumbnailUrl: l.thumbnail?.url || "",
