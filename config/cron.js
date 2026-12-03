@@ -1,10 +1,12 @@
 import cron from 'node-cron';
+import mongoose from 'mongoose';
 import User from '../models/user.model.js';
 import admin from './firebase.js';
 
 export const initCronJobs = () => {
   // Run every day at 10:00 AM
   cron.schedule('0 10 * * *', async () => {
+    if (mongoose.connection.readyState !== 1) return;
     try {
       console.log("Running Daily Profile Completion Reminder...");
       

@@ -1,10 +1,12 @@
 
 import cron from 'node-cron';
+import mongoose from 'mongoose';
 import Quiz from '../models/quiz.model.js';
 
 import { sendQuizNotification } from '../controllers/notification.controller.js';
 
 cron.schedule('* * * * *', async () => {
+  if (mongoose.connection.readyState !== 1) return;
   try {
     const now = new Date();
     

@@ -1,7 +1,9 @@
 import cron from "node-cron";
+import mongoose from "mongoose";
 import User from "../models/user.model.js";
 
 cron.schedule("0 * * * *", async () => {
+  if (mongoose.connection.readyState !== 1) return;
   try {
     const now = new Date();
 

@@ -1,9 +1,11 @@
 import cron from 'node-cron';
+import mongoose from 'mongoose';
 import { Notification } from '../models/notification.model.js';
 import { processNotification } from '../controllers/notification.controller.js';
 
 // Run every minute
 cron.schedule('* * * * *', async () => {
+  if (mongoose.connection.readyState !== 1) return;
   try {
     const now = new Date();
     
