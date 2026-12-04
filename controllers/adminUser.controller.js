@@ -4,24 +4,9 @@ import fs from "fs";
 const BASE_URL = process.env.BASE_URL || "http://localhost:3900";
 import Subscription from "../models/subscription.model.js";
 import SubscriptionPurchase from "../models/subscriptionPurchase.model.js";
-import Lecture from "../models/lecture.model.js";
-import UserProgress from "../models/UserProgress.js";
 import Payment from "../models/payment.model.js";
 import { purchasableItemsMap } from "../services/purchasableItemsMap.js";
-
-// Helper: Parse duration string ("10 min", "1:20:30", "05:20") into seconds
-const parseDuration = (hms) => {
-  if (!hms) return 0;
-  if (typeof hms !== "string") return 0;
-  const time = hms.toLowerCase();
-  if (time.includes("min")) return (parseInt(time) || 0) * 60;
-  const a = time.split(':');
-  let seconds = 0;
-  if (a.length === 3) seconds = (+a[0]) * 60 * 60 + (+a[1]) * 60 + (+a[2]);
-  else if (a.length === 2) seconds = (+a[0]) * 60 + (+a[1]);
-  else seconds = parseInt(time) || 0;
-  return seconds;
-};
+import { getUserCourseVideoProgress } from "../utils/courseProgress.js";
 
 /* ================= GET ALL USERS (SEARCH + FILTER + PAGINATION) ================= */
 export const getAllUsers = async (req, res) => {
@@ -163,19 +148,11 @@ export const getUserById = async (req, res) => {
     let ongoingCoursesCount = 0;
 
     const coursesWithProgress = await Promise.all((user.purchaseCourses || []).map(async (course) => {
-      const lectures = await Lecture.find({ course: course._id }).select("duration").lean();
-      const totalDuration = lectures.reduce((acc, l) => acc + parseDuration(l.duration), 0);
-
-      const userProgressDocs = await UserProgress.find({
-        user: user._id,
-        course: course._id
-      }).select("watchedSeconds").lean();
-
-      const watched = userProgressDocs.reduce((acc, doc) => acc + (doc.watchedSeconds || 0), 0);
-      const progress = totalDuration > 0 ? Math.round(Math.min(100, (watched / totalDuration) * 100)) : 0;
+      const stats = await getUserCourseVideoProgress(user._id, course._id);
+      const progress = stats.progress;
 
       totalProgress += progress;
-      totalWatchedSeconds += watched;
+      totalWatchedSeconds += stats.watchedSeconds;
 
       if (progress === 100) completedCoursesCount++;
       else if (progress > 0) ongoingCoursesCount++;

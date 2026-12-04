@@ -1,24 +1,11 @@
 import jwt from "jsonwebtoken";
 import UserProgress from "../models/UserProgress.js";
-import Lecture from "../models/lecture.model.js";
 import Course from "../models/course.model.js";
+import Certificate from "../models/certificate.model.js";
 import CertificateTemplate from "../models/certificateTemplate.model.js";
 import { generateCertificate } from "../utils/certificateGenerator.js";
 import { sendCertificateNotification } from "./notification.controller.js";
-
-// Helper: Parse duration string ("10 min", "1:20:30", "05:20") into seconds
-const parseDuration = (hms) => {
-  if (!hms) return 0;
-  if (typeof hms !== "string") return 0;
-  const time = hms.toLowerCase();
-  if (time.includes("min")) return (parseInt(time) || 0) * 60;
-  const a = time.split(':');
-  let seconds = 0;
-  if (a.length === 3) seconds = (+a[0]) * 60 * 60 + (+a[1]) * 60 + (+a[2]);
-  else if (a.length === 2) seconds = (+a[0]) * 60 + (+a[1]);
-  else seconds = parseInt(time) || 0;
-  return seconds;
-};
+import { getUserCourseVideoProgress } from "../utils/courseProgress.js";
 
 const registerProgressSocket = (socket, io) => {
   let userId = null;
@@ -82,9 +69,19 @@ const registerProgressSocket = (socket, io) => {
       // (A) Limit watchedSeconds so it doesn't exceed duration
       const safeWatchedSeconds = Math.min(watchedSeconds, durationSeconds);
 
-      // (B) Calculate completion on server (90% rule)
+      // (B) Preserve prior completion and normalize completed videos to full duration
+      const existingProgress = await UserProgress.findOne({
+        user: userId,
+        lecture: lectureId
+      })
+        .select("isCompleted watchedSeconds")
+        .lean();
+
       const progressPercent = (safeWatchedSeconds / durationSeconds) * 100;
-      const completed = progressPercent >= 90;
+      const completed = Boolean(existingProgress?.isCompleted) || progressPercent >= 90;
+      const storedWatchedSeconds = completed
+        ? Math.max(safeWatchedSeconds, existingProgress?.watchedSeconds || 0, durationSeconds)
+        : Math.max(safeWatchedSeconds, existingProgress?.watchedSeconds || 0);
 
       // Upsert = insert or update
       await UserProgress.findOneAndUpdate(
@@ -97,7 +94,7 @@ const registerProgressSocket = (socket, io) => {
           course: courseId,
           topic: topicId,
           lecture: lectureId,
-          watchedSeconds: safeWatchedSeconds,
+          watchedSeconds: storedWatchedSeconds,
           durationSeconds,
           isCompleted: completed
         },
@@ -107,19 +104,10 @@ const registerProgressSocket = (socket, io) => {
         }
       );
 
-      // 📜 CERTIFICATE LOGIC: Check course completion (TIME BASED - Matches Dashboard)
-      const lectures = await Lecture.find({ course: courseId, isActive: true }).select("duration");
-      const totalDuration = lectures.reduce((acc, l) => acc + parseDuration(l.duration), 0);
+      // 📜 CERTIFICATE LOGIC: Check course completion (ALL UPLOADED VIDEO LECTURES COMPLETED)
+      const courseProgress = await getUserCourseVideoProgress(userId, courseId);
 
-      const userProgressDocs = await UserProgress.find({
-        user: userId,
-        course: courseId
-      }).select("watchedSeconds");
-
-      const watched = userProgressDocs.reduce((acc, doc) => acc + (doc.watchedSeconds || 0), 0);
-      const coursePercent = totalDuration > 0 ? (watched / totalDuration) * 100 : 0;
-
-      if (coursePercent >= 90) {
+      if (courseProgress.isCourseCompleted) {
         // Check if course has a template
         const courseData = await Course.findById(courseId).select("certificateTemplate");
         if (courseData?.certificateTemplate) {

@@ -5,28 +5,7 @@ import UserProgress from "../models/UserProgress.js";
 import Payment from "../models/payment.model.js";
 import Certificate from "../models/certificate.model.js";
 import Lecture from "../models/lecture.model.js";
-
-// Helper: Parse duration string ("10 min", "1:20:30", "05:20") into seconds
-const parseDuration = (hms) => {
-  if (!hms) return 0;
-  if (typeof hms !== "string") return 0;
-  const time = hms.toLowerCase();
-
-  if (time.includes("min")) {
-    return (parseInt(time) || 0) * 60;
-  }
-
-  const a = time.split(':');
-  let seconds = 0;
-  if (a.length === 3) {
-    seconds = (+a[0]) * 60 * 60 + (+a[1]) * 60 + (+a[2]);
-  } else if (a.length === 2) {
-    seconds = (+a[0]) * 60 + (+a[1]);
-  } else {
-    seconds = parseInt(time) || 0;
-  }
-  return seconds;
-};
+import { calculateCourseVideoProgress } from "../utils/courseProgress.js";
 
 // ✅ SECTION 1: Get Global Stats for Course Enrollments
 export const getCourseEnrollmentStats = async (req, res) => {
@@ -59,42 +38,41 @@ export const getCourseEnrollmentStats = async (req, res) => {
       mostPopularCourse = popular ? popular.title : "N/A";
     }
 
-    // 4. Proper Avg Completion Rate Calculation (Watched Time Base)
+    // 4. Proper Avg Completion Rate Calculation (Uploaded Video Lectures Only)
 
     let totalCompletion = 0;
     if (enrollments.length > 0) {
-      // Get total duration for every course
-      const allLectures = await Lecture.find({}).select("course duration").lean();
-      const courseDurations = {};
-      allLectures.forEach(l => {
+      const videoLectures = await Lecture.find({ isActive: true, contentType: "video" })
+        .select("_id course duration")
+        .lean();
+
+      const lecturesByCourse = {};
+      const videoLectureIds = [];
+      for (const l of videoLectures) {
         const cid = l.course.toString();
-        courseDurations[cid] = (courseDurations[cid] || 0) + parseDuration(l.duration);
-      });
+        if (!lecturesByCourse[cid]) lecturesByCourse[cid] = [];
+        lecturesByCourse[cid].push(l);
+        videoLectureIds.push(l._id);
+      }
 
-      // Get total watched seconds for every user-course pair
-      const progressSummaries = await UserProgress.aggregate([
-        {
-          $group: {
-            _id: { user: "$user", course: "$course" },
-            watchedSeconds: { $sum: "$watchedSeconds" }
-          }
-        }
-      ]);
+      const allProgressDocs = videoLectureIds.length > 0
+        ? await UserProgress.find({ lecture: { $in: videoLectureIds } })
+            .select("user course lecture watchedSeconds durationSeconds isCompleted")
+            .lean()
+        : [];
 
-      const progressMap = progressSummaries.reduce((acc, curr) => {
-        const key = `${curr._id.user.toString()}_${curr._id.course.toString()}`;
-        acc[key] = curr.watchedSeconds;
-        return acc;
-      }, {});
+      const progressMap = {};
+      for (const doc of allProgressDocs) {
+        const key = `${doc.user.toString()}_${doc.course.toString()}`;
+        if (!progressMap[key]) progressMap[key] = [];
+        progressMap[key].push(doc);
+      }
 
       let sumPercents = 0;
-      enrollments.forEach(en => {
+      enrollments.forEach((en) => {
         const cid = en.course.toString();
-        const watched = progressMap[`${en.user.toString()}_${cid}`] || 0;
-        const total = courseDurations[cid] || 0;
-        if (total > 0) {
-          sumPercents += Math.min(100, (watched / total) * 100);
-        }
+        const docs = progressMap[`${en.user.toString()}_${cid}`] || [];
+        sumPercents += calculateCourseVideoProgress(lecturesByCourse[cid] || [], docs).progress;
       });
       totalCompletion = Math.round(sumPercents / enrollments.length);
     }
@@ -135,22 +113,39 @@ export const getAllCoursesEnrollments = async (req, res) => {
         ]);
         const revenue = revenueData.length > 0 ? revenueData[0].total : 0;
 
-        // Calculate Average Completion (Watched vs Total Duration)
-        const lectures = await Lecture.find({ course: course._id }).select("duration").lean();
-        const totalDuration = lectures.reduce((acc, l) => acc + parseDuration(l.duration), 0);
+        // Calculate Average Completion (Uploaded Video Lectures Only)
+        const videoLectures = await Lecture.find({
+          course: course._id,
+          isActive: true,
+          contentType: "video"
+        })
+          .select("_id duration")
+          .lean();
 
         const courseEnrolledUsers = await User.find({ purchaseCourses: course._id }).select("_id").lean();
         const userIds = courseEnrolledUsers.map(u => u._id);
 
         let avgCompletion = 0;
-        if (userIds.length > 0 && totalDuration > 0) {
-          const progressStats = await UserProgress.aggregate([
-            { $match: { course: course._id, user: { $in: userIds } } },
-            { $group: { _id: "$user", watched: { $sum: "$watchedSeconds" } } }
-          ]);
+        if (userIds.length > 0 && videoLectures.length > 0) {
+          const videoIds = videoLectures.map(l => l._id);
+          const progressDocs = await UserProgress.find({
+            course: course._id,
+            user: { $in: userIds },
+            lecture: { $in: videoIds }
+          })
+            .select("user lecture watchedSeconds durationSeconds isCompleted")
+            .lean();
 
-          const totalPercents = progressStats.reduce((acc, curr) => {
-            return acc + Math.min(100, (curr.watched / totalDuration) * 100);
+          const docsByUser = {};
+          for (const doc of progressDocs) {
+            const uid = doc.user.toString();
+            if (!docsByUser[uid]) docsByUser[uid] = [];
+            docsByUser[uid].push(doc);
+          }
+
+          const totalPercents = userIds.reduce((acc, uid) => {
+            const docs = docsByUser[uid.toString()] || [];
+            return acc + calculateCourseVideoProgress(videoLectures, docs).progress;
           }, 0);
 
           avgCompletion = Math.round(totalPercents / userIds.length);
@@ -184,16 +179,26 @@ export const getCourseStudents = async (req, res) => {
 
     if (!students.length) return res.status(200).json({ success: true, data: [] });
 
-    const lectures = await Lecture.find({ course: cid }).select("duration").lean();
-    const totalDuration = lectures.reduce((acc, l) => acc + parseDuration(l.duration), 0);
+    const videoLectures = await Lecture.find({
+      course: cid,
+      isActive: true,
+      contentType: "video"
+    })
+      .select("_id duration")
+      .lean();
+    const videoIds = videoLectures.map(l => l._id);
 
     const studentIds = students.map(s => s._id);
 
-    // Aggregate progress
-    const progressData = await UserProgress.aggregate([
-      { $match: { course: cid, user: { $in: studentIds } } },
-      { $group: { _id: "$user", watched: { $sum: "$watchedSeconds" } } }
-    ]);
+    const progressDocs = videoIds.length > 0
+      ? await UserProgress.find({
+          course: cid,
+          user: { $in: studentIds },
+          lecture: { $in: videoIds }
+        })
+          .select("user lecture watchedSeconds durationSeconds isCompleted")
+          .lean()
+      : [];
 
     // Fetch issued certificates
     const issuedCertificates = await Certificate.find({
@@ -201,8 +206,10 @@ export const getCourseStudents = async (req, res) => {
       user: { $in: studentIds }
     }).lean();
 
-    const progressMap = progressData.reduce((acc, curr) => {
-      acc[curr._id.toString()] = curr.watched;
+    const progressMap = progressDocs.reduce((acc, curr) => {
+      const uid = curr.user.toString();
+      if (!acc[uid]) acc[uid] = [];
+      acc[uid].push(curr);
       return acc;
     }, {});
 
@@ -212,11 +219,12 @@ export const getCourseStudents = async (req, res) => {
     }, {});
 
     const result = students.map(s => {
-      const watched = progressMap[s._id.toString()] || 0;
+      const userDocs = progressMap[s._id.toString()] || [];
+      const stats = calculateCourseVideoProgress(videoLectures, userDocs);
       const cert = certMap[s._id.toString()];
       return {
         ...s,
-        progress: totalDuration > 0 ? Math.round(Math.min(100, (watched / totalDuration) * 100)) : 0,
+        progress: stats.progress,
         isCertificateIssued: !!cert,
         certificateUrl: cert ? cert.certificateUrl : null,
         certificateId: cert ? cert.certificateId : null,
@@ -297,9 +305,16 @@ export const getCourseAnalytics = async (req, res) => {
     const { courseId } = req.params;
     const cid = new mongoose.Types.ObjectId(courseId);
 
-    const totalEnrolled = await User.countDocuments({ purchaseCourses: cid });
-    const lectures = await Lecture.find({ course: cid }).select("duration").lean();
-    const totalDuration = lectures.reduce((acc, l) => acc + parseDuration(l.duration), 0);
+    const enrolledUsers = await User.find({ purchaseCourses: cid }).select("_id").lean();
+    const totalEnrolled = enrolledUsers.length;
+    const videoLectures = await Lecture.find({
+      course: cid,
+      isActive: true,
+      contentType: "video"
+    })
+      .select("_id duration")
+      .lean();
+    const videoIds = videoLectures.map(l => l._id);
 
     // 1. Revenue
     const revenueData = await Payment.aggregate([
@@ -308,31 +323,40 @@ export const getCourseAnalytics = async (req, res) => {
     ]);
     const totalRevenue = revenueData.length > 0 ? revenueData[0].total : 0;
 
-    // 2. Progress & Watch Time Aggregation
-    const stats = await UserProgress.aggregate([
-      { $match: { course: cid } },
-      { $group: { _id: "$user", watched: { $sum: "$watchedSeconds" } } }
-    ]);
+    // 2. Progress & Watch Time Aggregation (Uploaded Video Lectures Only)
+    const progressDocs = videoIds.length > 0
+      ? await UserProgress.find({
+          course: cid,
+          lecture: { $in: videoIds }
+        })
+          .select("user lecture watchedSeconds durationSeconds isCompleted")
+          .lean()
+      : [];
 
-    const totalStudentsStarted = stats.length;
+    const docsByUser = {};
+    for (const doc of progressDocs) {
+      const uid = doc.user.toString();
+      if (!docsByUser[uid]) docsByUser[uid] = [];
+      docsByUser[uid].push(doc);
+    }
+
     let totalCompletionSum = 0;
     let totalWatchTimeSeconds = 0;
     let distribution = { "0-25%": 0, "25-50%": 0, "50-75%": 0, "75-100%": 0 };
 
-    stats.forEach(s => {
-      const p = totalDuration > 0 ? (s.watched / totalDuration) * 100 : 0;
-      const cappedP = Math.min(100, p);
-      totalCompletionSum += cappedP;
-      totalWatchTimeSeconds += s.watched;
+    const studentStats = enrolledUsers.map((eu) => {
+      const uid = eu._id.toString();
+      const s = calculateCourseVideoProgress(videoLectures, docsByUser[uid] || []);
+      totalCompletionSum += s.progress;
+      totalWatchTimeSeconds += s.watchedSeconds;
 
-      if (cappedP <= 25) distribution["0-25%"]++;
-      else if (cappedP <= 50) distribution["25-50%"]++;
-      else if (cappedP <= 75) distribution["50-75%"]++;
+      if (s.progress <= 25) distribution["0-25%"]++;
+      else if (s.progress <= 50) distribution["25-50%"]++;
+      else if (s.progress <= 75) distribution["50-75%"]++;
       else distribution["75-100%"]++;
-    });
 
-    // Enrolled but 0% progress
-    distribution["0-25%"] += (totalEnrolled - totalStudentsStarted);
+      return { userId: eu._id, ...s };
+    });
 
     const avgCompletion = totalEnrolled > 0 ? Math.round(totalCompletionSum / totalEnrolled) : 0;
     const avgWatchTime = totalEnrolled > 0 ? Math.round((totalWatchTimeSeconds / totalEnrolled) / 60) : 0;
@@ -352,10 +376,13 @@ export const getCourseAnalytics = async (req, res) => {
     ]);
 
     // 4. Top Students
-    const topPerforming = stats.sort((a, b) => b.watched - a.watched).slice(0, 5);
+    const topPerforming = studentStats
+      .filter((st) => st.progress > 0 || st.watchedSeconds > 0)
+      .sort((a, b) => b.progress - a.progress || b.watchedSeconds - a.watchedSeconds)
+      .slice(0, 5);
     const topStudents = await Promise.all(topPerforming.map(async (st) => {
-      const u = await User.findById(st._id).select("name email profilePicture").lean();
-      return { ...u, progress: totalDuration > 0 ? Math.round(Math.min(100, (st.watched / totalDuration) * 100)) : 0 };
+      const u = await User.findById(st.userId).select("name email profilePicture").lean();
+      return { ...u, progress: st.progress };
     }));
 
     res.status(200).json({

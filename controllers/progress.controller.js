@@ -1,23 +1,11 @@
 import UserProgress from "../models/UserProgress.js";
 import Lecture from "../models/lecture.model.js";
 import Course from "../models/course.model.js";
+import Certificate from "../models/certificate.model.js";
 import CertificateTemplate from "../models/certificateTemplate.model.js";
 import { generateCertificate } from "../utils/certificateGenerator.js";
 import { sendCertificateNotification } from "./notification.controller.js";
-
-// Helper: Parse duration string ("10 min", "1:20:30", "05:20") into seconds
-const parseDuration = (hms) => {
-  if (!hms) return 0;
-  if (typeof hms !== "string") return 0;
-  const time = hms.toLowerCase();
-  if (time.includes("min")) return (parseInt(time) || 0) * 60;
-  const a = time.split(':');
-  let seconds = 0;
-  if (a.length === 3) seconds = (+a[0]) * 60 * 60 + (+a[1]) * 60 + (+a[2]);
-  else if (a.length === 2) seconds = (+a[0]) * 60 + (+a[1]);
-  else seconds = parseInt(time) || 0;
-  return seconds;
-};
+import { getUserCourseVideoProgress } from "../utils/courseProgress.js";
 
 export const updateProgressREST = async (req, res) => {
   try {
@@ -39,9 +27,19 @@ export const updateProgressREST = async (req, res) => {
     // (A) Limit watchedSeconds so it doesn't exceed duration
     const safeWatchedSeconds = Math.min(watchedSeconds, durationSeconds);
 
-    // (B) Calculate completion on server (90% rule)
+    // (B) Preserve prior completion and normalize completed videos to full duration
+    const existingProgress = await UserProgress.findOne({
+      user: userId,
+      lecture: lectureId
+    })
+      .select("isCompleted watchedSeconds")
+      .lean();
+
     const progressPercent = (safeWatchedSeconds / durationSeconds) * 100;
-    const completed = progressPercent >= 90;
+    const completed = Boolean(existingProgress?.isCompleted) || progressPercent >= 90;
+    const storedWatchedSeconds = completed
+      ? Math.max(safeWatchedSeconds, existingProgress?.watchedSeconds || 0, durationSeconds)
+      : Math.max(safeWatchedSeconds, existingProgress?.watchedSeconds || 0);
 
     // Upsert = insert or update
     await UserProgress.findOneAndUpdate(
@@ -54,7 +52,7 @@ export const updateProgressREST = async (req, res) => {
         course: courseId,
         topic: topicId,
         lecture: lectureId,
-        watchedSeconds: safeWatchedSeconds,
+        watchedSeconds: storedWatchedSeconds,
         durationSeconds,
         isCompleted: completed
       },
@@ -64,22 +62,19 @@ export const updateProgressREST = async (req, res) => {
       }
     );
 
-    // 📜 CERTIFICATE LOGIC: Check course completion (ALL LECTURES COMPLETED)
-    const activeLecturesCount = await Lecture.countDocuments({ course: courseId, isActive: true });
-    const completedLecturesCount = await UserProgress.countDocuments({
-      user: userId,
-      course: courseId,
-      isCompleted: true
-    });
+    // 📜 CERTIFICATE LOGIC: Check course completion (ALL UPLOADED VIDEO LECTURES COMPLETED)
+    const courseProgress = await getUserCourseVideoProgress(userId, courseId);
+    const activeVideosCount = courseProgress.totalVideos;
+    const completedVideosCount = courseProgress.completedVideos;
 
-    console.log(`[REST] Progress: User ${userId} completed ${completedLecturesCount}/${activeLecturesCount} lectures`);
+    console.log(`[REST] Progress: User ${userId} completed ${completedVideosCount}/${activeVideosCount} video lectures`);
 
     let certificateIssued = false;
     let certificateUrl = null;
     let debugReason = "";
 
-    if (activeLecturesCount > 0 && completedLecturesCount >= activeLecturesCount) {
-      console.log(`[REST] All lectures completed. Checking certificate template...`);
+    if (courseProgress.isCourseCompleted) {
+      console.log(`[REST] All video lectures completed. Checking certificate template...`);
       // Check if course has a template
       const courseData = await Course.findById(courseId).select("certificateTemplate");
       if (courseData?.certificateTemplate) {
@@ -122,7 +117,7 @@ export const updateProgressREST = async (req, res) => {
         console.log(`[REST] Course has no template attached`);
       }
     } else {
-      debugReason = `Completed ${completedLecturesCount} of ${activeLecturesCount} lectures`;
+      debugReason = `Completed ${completedVideosCount} of ${activeVideosCount} video lectures`;
     }
 
     return res.status(200).json({
