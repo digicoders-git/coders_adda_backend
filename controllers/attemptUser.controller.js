@@ -99,17 +99,13 @@ export const createAttempt = async (req, res) => {
     let certificateDetails = null;
 
     const template = await QuizCertificateTemplate.findOne({ quiz: quizId });
-    if (template && template.status) {
-      const imgPath = template.certificateImage || '';
-      const isCloudinaryUrl = imgPath.startsWith('http://') || imgPath.startsWith('https://');
-      if (isCloudinaryUrl) {
-        const certificate = await generateQuizCertificate(studentId, quizId, template, {
-          totalScore: `${marks} / ${totalMarks}`,
-        });
-        if (certificate) {
-          certificateIssued = true;
-          certificateDetails = certificate;
-        }
+    if (template && template.status && template.certificateImage) {
+      const certificate = await generateQuizCertificate(studentId, quizId, template, {
+        totalScore: `${marks} / ${totalMarks}`,
+      });
+      if (certificate) {
+        certificateIssued = true;
+        certificateDetails = certificate;
       }
     }
 
@@ -175,22 +171,16 @@ export const getMyAttempts = async (req, res) => {
       
       let certificateUrl = quizIdStr ? certMap[quizIdStr] : null;
 
-      // Lazy certificate generation — only if template has a valid Cloudinary URL
-      // Skip if it's an old local path (file may not exist on disk)
+      // Lazy certificate generation when template exists and is active
       if (!certificateUrl && quizIdStr) {
         const template = await QuizCertificateTemplate.findOne({ quiz: quizIdStr });
-        if (template && template.status) {
-          const imgPath = template.certificateImage || '';
-          const isCloudinaryUrl = imgPath.startsWith('http://') || imgPath.startsWith('https://');
-          if (isCloudinaryUrl) {
-            const newCert = await generateQuizCertificate(studentId, quizIdStr, template, {
-              totalScore: `${attempt.marks} / ${attempt.totalMarks}`,
-            });
-            if (newCert) {
-              certificateUrl = newCert.certificateUrl;
-            }
+        if (template && template.status && template.certificateImage) {
+          const newCert = await generateQuizCertificate(studentId, quizIdStr, template, {
+            totalScore: `${attempt.marks} / ${attempt.totalMarks}`,
+          });
+          if (newCert) {
+            certificateUrl = newCert.certificateUrl;
           }
-          // else: local path template is broken — admin must re-upload image
         }
       }
 
@@ -235,20 +225,16 @@ export const getAttemptsByQuiz = async (req, res) => {
       let certificateUrl = studentIdStr ? certMap[studentIdStr] : null;
       let certificateGenerated = studentIdStr ? certifiedStudents.has(studentIdStr) : false;
 
-      // Lazy certificate generation — only if template has a valid Cloudinary URL
+      // Lazy certificate generation when template exists and is active
       if (!certificateUrl && studentIdStr) {
         const template = await QuizCertificateTemplate.findOne({ quiz: quizId });
-        if (template && template.status) {
-          const imgPath = template.certificateImage || '';
-          const isCloudinaryUrl = imgPath.startsWith('http://') || imgPath.startsWith('https://');
-          if (isCloudinaryUrl) {
-            const newCert = await generateQuizCertificate(studentIdStr, quizId, template, {
-              totalScore: `${attempt.marks} / ${attempt.totalMarks}`,
-            });
-            if (newCert) {
-              certificateUrl = newCert.certificateUrl;
-              certificateGenerated = true;
-            }
+        if (template && template.status && template.certificateImage) {
+          const newCert = await generateQuizCertificate(studentIdStr, quizId, template, {
+            totalScore: `${attempt.marks} / ${attempt.totalMarks}`,
+          });
+          if (newCert) {
+            certificateUrl = newCert.certificateUrl;
+            certificateGenerated = true;
           }
         }
       }

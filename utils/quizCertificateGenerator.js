@@ -39,8 +39,7 @@ async function loadCanvas() {
 /**
  * Generates a quiz certificate for a user.
  * - Draws on canvas using template config
- * - Uploads to Cloudinary (accessible on app/web)
- * - Falls back to local URL only if Cloudinary fails
+ * - Saves to local uploads directory (served via BASE_URL)
  */
 export const generateQuizCertificate = async (userId, quizId, template, extraData = {}) => {
   // Load canvas lazily — returns null if not available on this machine
@@ -66,21 +65,26 @@ export const generateQuizCertificate = async (userId, quizId, template, extraDat
     const canvas = createCanvas(width, height);
     const ctx    = canvas.getContext("2d");
 
+    const uploadRoot = process.env.UPLOADS_DIR
+      ? path.resolve(process.env.UPLOADS_DIR)
+      : path.join(process.cwd(), "uploads");
+
     // Load Background Template Image
     let bkgPath = template.certificateImage;
     if (!bkgPath) throw new Error("Certificate template has no background image.");
 
-    // If it's a local path (old template), convert to absolute and check existence
-    if (bkgPath.startsWith("/uploads")) {
-      const localPath = path.join(process.cwd(), bkgPath);
-      if (!fs.existsSync(localPath)) {
+    // Prefer local disk path for /uploads/... URLs or relative paths
+    if (bkgPath.includes("/uploads/")) {
+      const relAfterUploads = bkgPath.substring(bkgPath.indexOf("/uploads/") + "/uploads/".length);
+      const localPath = path.join(uploadRoot, relAfterUploads);
+      if (fs.existsSync(localPath)) {
+        bkgPath = localPath;
+      } else if (!bkgPath.startsWith("http://") && !bkgPath.startsWith("https://")) {
         console.error(`⚠️  Certificate background image not found on disk: ${localPath}`);
         console.error(`   Please re-upload the certificate template for quiz: ${quizId}`);
         return null; // Gracefully skip instead of crashing
       }
-      bkgPath = localPath;
     }
-    // Cloudinary / http URLs are loaded directly by canvas — no change needed
 
     const image = await loadImage(bkgPath);
     ctx.drawImage(image, 0, 0, width, height);
@@ -128,8 +132,8 @@ export const generateQuizCertificate = async (userId, quizId, template, extraDat
     drawTemplateText(template.certificateId, certId);
     drawTemplateText(template.issueDate,    issueDate);
 
-    // Save locally first (needed for Cloudinary upload)
-    const issuedDir = path.join(process.cwd(), "uploads", "issued-quiz-certificates");
+    // Save locally in uploads/issued-quiz-certificates
+    const issuedDir = path.join(uploadRoot, "issued-quiz-certificates");
     if (!fs.existsSync(issuedDir)) {
       fs.mkdirSync(issuedDir, { recursive: true });
     }

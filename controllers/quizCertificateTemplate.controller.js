@@ -6,6 +6,8 @@ import fs from "fs";
 import path from "path";
 import mongoose from "mongoose";
 
+const BASE_URL = process.env.BASE_URL || "http://localhost:3900";
+
 /* ================= SAVE/UPDATE QUIZ TEMPLATE ================= */
 export const saveQuizCertificateTemplate = async (req, res) => {
   try {
@@ -33,31 +35,8 @@ export const saveQuizCertificateTemplate = async (req, res) => {
 
     let certificateImageUrl = template?.certificateImage;
     if (req.file) {
-      console.log(`[CertTemplate] File received: ${req.file.originalname}, size: ${req.file.size}`);
-      try {
-        const cloudinary = (await import('../config/cloudinary.js')).default;
-
-        // Upload from buffer (memoryStorage) directly to Cloudinary
-        const cloudUrl = await new Promise((resolve, reject) => {
-          const stream = cloudinary.uploader.upload_stream(
-            { folder: 'quiz-certificates' },
-            (error, result) => {
-              if (error) return reject(error);
-              resolve(result.secure_url);
-            }
-          );
-          stream.end(req.file.buffer);
-        });
-
-        certificateImageUrl = cloudUrl;
-        console.log(`[CertTemplate] Cloudinary upload SUCCESS: ${cloudUrl}`);
-      } catch (cloudErr) {
-        console.error(`[CertTemplate] Cloudinary upload FAILED:`, cloudErr.message);
-        return res.status(500).json({
-          success: false,
-          message: `Failed to upload certificate image: ${cloudErr.message}`
-        });
-      }
+      certificateImageUrl = `${BASE_URL}/uploads/quiz-certificates/${req.file.filename}`;
+      console.log(`[CertTemplate] Saved locally: ${certificateImageUrl}`);
     }
 
     if (!certificateImageUrl) {
@@ -120,13 +99,10 @@ export const issueQuizCertificateManual = async (req, res) => {
       return res.status(404).json({ success: false, message: "Certificate template not found or disabled" });
     }
 
-    // Check template image is a valid Cloudinary URL (not a broken local path)
-    const imgPath = template.certificateImage || '';
-    const isCloudinaryUrl = imgPath.startsWith('http://') || imgPath.startsWith('https://');
-    if (!isCloudinaryUrl) {
+    if (!template.certificateImage) {
       return res.status(400).json({
         success: false,
-        message: "Certificate template image is missing or outdated. Please ask admin to re-upload the certificate template."
+        message: "Certificate template image is missing. Please ask admin to re-upload the certificate template."
       });
     }
 
