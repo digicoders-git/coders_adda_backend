@@ -156,6 +156,25 @@ export const extendSubscription = async (req, res) => {
     enrollment.status = newEndDate > new Date() ? "active" : "expired";
     await enrollment.save();
 
+    // Sync User.purchaseSubscriptions so Flutter app and auth middleware see updated endDate/status
+    const extendedUser = await User.findById(enrollment.user);
+    if (extendedUser && Array.isArray(extendedUser.purchaseSubscriptions)) {
+      let userUpdated = false;
+      extendedUser.purchaseSubscriptions.forEach((subItem) => {
+        if (
+          subItem.subscription &&
+          subItem.subscription.toString() === enrollment.subscription.toString()
+        ) {
+          subItem.endDate = newEndDate;
+          subItem.status = enrollment.status;
+          userUpdated = true;
+        }
+      });
+      if (userUpdated) {
+        await extendedUser.save();
+      }
+    }
+
     res.json({
       success: true,
       message: `Subscription extended by ${months} month(s)`,
@@ -175,6 +194,27 @@ export const cancelSubscription = async (req, res) => {
 
     enrollment.status = "cancelled";
     await enrollment.save();
+
+    // Sync cancellation onto User.purchaseSubscriptions so course/job access is revoked immediately
+    if (enrollment.user) {
+      const userId = enrollment.user._id || enrollment.user;
+      const userDoc = await User.findById(userId);
+      if (userDoc && Array.isArray(userDoc.purchaseSubscriptions)) {
+        let userUpdated = false;
+        userDoc.purchaseSubscriptions.forEach((subItem) => {
+          if (
+            subItem.subscription &&
+            subItem.subscription.toString() === enrollment.subscription.toString()
+          ) {
+            subItem.status = "cancelled";
+            userUpdated = true;
+          }
+        });
+        if (userUpdated) {
+          await userDoc.save();
+        }
+      }
+    }
 
     if (enrollment.user) {
       const { Notification } = await import("../models/notification.model.js");

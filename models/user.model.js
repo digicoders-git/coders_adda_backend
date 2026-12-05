@@ -148,6 +148,11 @@ const userSchema = new mongoose.Schema({
       endDate: {
         type: Date,
         required: true
+      },
+      status: {
+        type: String,
+        enum: ["active", "expired", "cancelled"],
+        default: "active"
       }
     }
   ],

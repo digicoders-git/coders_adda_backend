@@ -273,7 +273,8 @@ export const updateUser = async (req, res) => {
               processedSubs.push({
                 subscription: subId,
                 startDate,
-                endDate
+                endDate,
+                status: "active"
               });
 
               // 🔥 Also create a record in SubscriptionPurchase for the "Source of Truth"

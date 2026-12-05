@@ -5,6 +5,10 @@ import Admin from "../models/admin.model.js";
 import admin from "../config/firebase.js";
 import User from "../models/user.model.js";
 import JobApplication from "../models/jobApplication.model.js";
+import {
+  isSubscriptionEntryActive,
+  syncUserSubscriptionsWithPurchases
+} from "../utils/subscriptionStatus.js";
 
 /* ================= CREATE JOB ================= */
 export const createJob = async (req, res) => {
@@ -577,9 +581,10 @@ export const getAllJobsV3 = async (req, res) => {
     if (req.user && req.user.purchaseSubscriptions) {
       const populatedUser = await User.findById(req.user._id).populate('purchaseSubscriptions.subscription');
       if (populatedUser && populatedUser.purchaseSubscriptions) {
+        await syncUserSubscriptionsWithPurchases(populatedUser, req.user._id);
         const now = new Date();
         for (const subRecord of populatedUser.purchaseSubscriptions) {
-          if (subRecord.endDate > now && subRecord.startDate <= now) {
+          if (isSubscriptionEntryActive(subRecord, now) && subRecord.startDate <= now) {
             if (subRecord.subscription && subRecord.subscription.freeJobs) {
               totalAllowedFreeJobs += subRecord.subscription.freeJobs;
             }

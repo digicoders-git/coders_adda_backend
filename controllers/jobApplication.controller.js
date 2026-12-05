@@ -4,6 +4,10 @@ import User from "../models/user.model.js";
 import Admin from "../models/admin.model.js";
 import JobEnrollment from "../models/jobEnrollment.model.js";
 import admin from "../config/firebase.js";
+import {
+  isSubscriptionEntryActive,
+  syncUserSubscriptionsWithPurchases
+} from "../utils/subscriptionStatus.js";
 
 // Utility function to generate unique Application ID
 const generateApplicationId = () => {
@@ -94,10 +98,11 @@ export const applyForJob = async (req, res) => {
     );
     
     // Calculate allowed free jobs from active subscriptions
+    await syncUserSubscriptionsWithPurchases(user, userId);
     let totalAllowedFreeJobs = 0;
     const now = new Date();
     (user.purchaseSubscriptions || []).forEach(sub => {
-      if (sub.subscription && sub.endDate > now) {
+      if (isSubscriptionEntryActive(sub, now)) {
         totalAllowedFreeJobs += (sub.subscription.freeJobs || 0);
       }
     });

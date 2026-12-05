@@ -264,7 +264,9 @@ export const getAllSubscriptions = async (req, res) => {
               pricingType: plan.planPricingType,
               startDate: subItem.startDate || user.createdAt,
               endDate: subItem.endDate,
-              status: new Date(subItem.endDate) > new Date() ? "active" : "expired"
+              status: subItem.status === "cancelled"
+                ? "cancelled"
+                : (new Date(subItem.endDate) > new Date() ? "active" : "expired")
             });
           }
         }

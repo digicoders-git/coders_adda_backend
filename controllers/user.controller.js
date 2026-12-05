@@ -8,6 +8,7 @@ import Payment from "../models/payment.model.js";
 import { purchasableItemsMap } from "../services/purchasableItemsMap.js";
 import QuizCertificate from "../models/quizCertificate.model.js";
 import Certificate from "../models/certificate.model.js";
+import { syncUserSubscriptionsWithPurchases } from "../utils/subscriptionStatus.js";
 import fs from "fs";
 import path from "path";
 import admin from "../config/firebase.js";
@@ -454,6 +455,8 @@ export const getProfile = async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
+
+    await syncUserSubscriptionsWithPurchases(user, userId);
 
     // 🔥 COURSE → TOPIC → LECTURE BUILD
     const coursesWithContent = await Promise.all(

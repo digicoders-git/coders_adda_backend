@@ -1,5 +1,9 @@
 import { purchasableItemsMap } from "../services/purchasableItemsMap.js";
 import User from "../models/user.model.js";
+import {
+  isSubscriptionEntryActive,
+  syncUserSubscriptionsWithPurchases
+} from "../utils/subscriptionStatus.js";
 
 export const freeEnroll = async (req, res) => {
   try {
@@ -29,11 +33,12 @@ export const freeEnroll = async (req, res) => {
     // Note: Subscription allows re-purchase/upgrade — handled in unlock logic
 
     // Calculate total free jobs allowed from active subscriptions
+    await syncUserSubscriptionsWithPurchases(user, userId);
     let totalAllowedFreeJobs = 0;
     const now = new Date();
     if (user.purchaseSubscriptions && user.purchaseSubscriptions.length > 0) {
       for (const subRecord of user.purchaseSubscriptions) {
-        if (subRecord.endDate > now && subRecord.startDate <= now) {
+        if (isSubscriptionEntryActive(subRecord, now) && subRecord.startDate <= now) {
           if (subRecord.subscription && subRecord.subscription.freeJobs) {
             totalAllowedFreeJobs += subRecord.subscription.freeJobs;
           }

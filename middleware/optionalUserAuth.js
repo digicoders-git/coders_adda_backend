@@ -1,5 +1,9 @@
 import jwt from "jsonwebtoken";
 import User from "../models/user.model.js";
+import {
+  mergeActiveSubscriptionCourses,
+  syncUserSubscriptionsWithPurchases
+} from "../utils/subscriptionStatus.js";
 
 const optionalUserAuth = async (req, res, next) => {
   try {
@@ -14,18 +18,8 @@ const optionalUserAuth = async (req, res, next) => {
           select: "includedCourses"
         });
         if (user) {
-          const now = new Date();
-          user.purchaseSubscriptions?.forEach(sub => {
-            if (sub.subscription && sub.subscription.includedCourses) {
-              if (!sub.endDate || new Date(sub.endDate) > now) {
-                sub.subscription.includedCourses.forEach(courseId => {
-                  if (!user.purchaseCourses.some(id => id.toString() === courseId.toString())) {
-                    user.purchaseCourses.push(courseId);
-                  }
-                });
-              }
-            }
-          });
+          await syncUserSubscriptionsWithPurchases(user, user._id);
+          mergeActiveSubscriptionCourses(user);
 
           req.user = user;
           req.userId = user._id;

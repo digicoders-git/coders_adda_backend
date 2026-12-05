@@ -6,6 +6,7 @@ import EbookEnrollment from "../models/ebookEnrollment.model.js";
 import JobEnrollment from "../models/jobEnrollment.model.js";
 import Lecture from "../models/lecture.model.js";
 import LecturePurchase from "../models/lecturePurchase.model.js";
+import SubscriptionPurchase from "../models/subscriptionPurchase.model.js";
 
 export const purchasableItemsMap = {
   course: {
@@ -46,7 +47,7 @@ export const purchasableItemsMap = {
     model: Subscription,
     priceField: "price",
     priceTypeField: "planPricingType",
-    unlock: async (user, itemId) => {
+    unlock: async (user, itemId, paymentDetails) => {
       const subscription = await Subscription.findById(itemId);
       if (!subscription) return;
 
@@ -61,17 +62,34 @@ export const purchasableItemsMap = {
       );
 
       if (existingIndex !== -1) {
-        // Same plan exists — just update dates (renew)
+        // Same plan exists — renew dates and reactivate status
         user.purchaseSubscriptions[existingIndex].startDate = startDate;
         user.purchaseSubscriptions[existingIndex].endDate = endDate;
+        user.purchaseSubscriptions[existingIndex].status = "active";
       } else {
         // Different plan or no plan — replace all with new one (1 plan per user)
         user.purchaseSubscriptions = [{
           subscription: itemId,
           startDate,
-          endDate
+          endDate,
+          status: "active"
         }];
       }
+
+      // Mirror purchase in SubscriptionPurchase immediately
+      await SubscriptionPurchase.create({
+        user: user._id,
+        subscription: subscription._id,
+        planType: subscription.planType,
+        duration: subscription.duration,
+        pricePaid: subscription.price ?? 0,
+        pricingType: subscription.planPricingType,
+        startDate,
+        endDate,
+        status: "active",
+        paymentId: paymentDetails?.paymentId || undefined,
+        orderId: paymentDetails?.orderId || undefined
+      });
 
       // Reset free job unlocks when a new plan is activated
       user.freeJobUnlocksUsed = 0;

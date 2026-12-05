@@ -1,6 +1,10 @@
 import User from "../models/user.model.js";
 import CourseCurriculum from "../models/courseCurriculum.model.js";
 import Lecture from "../models/lecture.model.js";
+import {
+  isSubscriptionEntryActive,
+  syncUserSubscriptionsWithPurchases
+} from "../utils/subscriptionStatus.js";
 
 export const getMyLibrary = async (req, res) => {
   try {
@@ -76,9 +80,10 @@ export const getMyLibrary = async (req, res) => {
       }
     });
 
-    // 2. Process active subscriptions (Only if not already in map)
+    // 2. Process active subscriptions (Only if active, not cancelled/expired, and not already in map)
+    await syncUserSubscriptionsWithPurchases(user, userId);
     const activeSubscriptions = (user.purchaseSubscriptions || []).filter(
-      subItem => subItem.subscription && (!subItem.endDate || new Date(subItem.endDate) > now)
+      subItem => isSubscriptionEntryActive(subItem, now)
     );
 
     activeSubscriptions.forEach(subItem => {
