@@ -357,95 +357,425 @@ export const payWithWallet = async (req, res) => {
 };
 
 /* ===============================
-   5️⃣ WALLET TOP-UP (DEPOSIT)
+   5️⃣ WALLET TOP-UP (RAZORPAY ORDER + VERIFY)
 ================================ */
-export const topupWallet = async (req, res) => {
+export const createTopupOrder = async (req, res) => {
   try {
     const userId = req.user._id;
-    const { amount } = req.body;
+    const numericAmount = Number(req.body.amount);
 
-    if (!amount || amount <= 0) {
-      return res.status(400).json({ success: false, message: "Invalid amount" });
+    if (!Number.isFinite(numericAmount) || numericAmount < 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Minimum top-up amount is ₹1",
+      });
     }
-    if (amount > 2000) {
-      return res.status(400).json({ success: false, message: "Maximum top-up limit is ₹2,000 per transaction" });
+    if (numericAmount > 2000) {
+      return res.status(400).json({
+        success: false,
+        message: "Maximum top-up limit is ₹2,000 per transaction",
+      });
     }
 
-    const user = await User.findById(userId);
-    user.walletBalance = (user.walletBalance || 0) + Number(amount);
-    await user.save();
+    const order = await razorpay.orders.create({
+      amount: Math.round(numericAmount * 100),
+      currency: "INR",
+      receipt: `topup_${Date.now()}`,
+      notes: {
+        userId: userId.toString(),
+        itemType: "wallet_deposit",
+      },
+    });
 
     await Payment.create({
       user: userId,
       itemType: "wallet_deposit",
       itemId: userId,
-      amount: Number(amount),
-      paymentMethod: "razorpay_simulated",
-      status: "success"
+      paymentMethod: "razorpay",
+      amount: numericAmount,
+      razorpay: {
+        order,
+        status: "created",
+      },
+      status: "created",
     });
 
     return res.json({
       success: true,
-      message: `Successfully topped up ₹${amount}`,
-      balance: user.walletBalance
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      key: process.env.RAZORPAY_KEY_ID,
     });
   } catch (err) {
-    console.error("Wallet topup error:", err);
+    console.error("Create top-up order error:", err);
+    const statusCode = err.statusCode || 500;
+    const message = err.error?.description || err.message || "Top-up order creation failed";
+    return res.status(statusCode).json({ success: false, message });
+  }
+};
+
+export const verifyTopupPayment = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({
+        success: false,
+        message: "Payment verification details are incomplete",
+      });
+    }
+
+    const payment = await Payment.findOne({
+      "razorpay.order.id": razorpay_order_id,
+      itemType: "wallet_deposit",
+    });
+
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: "Top-up payment record not found",
+      });
+    }
+
+    if (payment.user.toString() !== userId.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "Unauthorized payment verification request",
+      });
+    }
+
+    if (payment.status === "success") {
+      const existingUser = await User.findById(userId);
+      return res.json({
+        success: true,
+        message: "Wallet top-up already verified",
+        balance: existingUser?.walletBalance ?? 0,
+      });
+    }
+
+    const expectedSignature = crypto
+      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest("hex");
+
+    if (expectedSignature !== razorpay_signature) {
+      payment.status = "failed";
+      payment.razorpay.payment = req.body;
+      payment.razorpay.status = "failed";
+      payment.failureReason = "Signature mismatch";
+      await payment.save();
+
+      return res.status(400).json({
+        success: false,
+        message: "Invalid payment signature",
+      });
+    }
+
+    const updatedPayment = await Payment.findOneAndUpdate(
+      { _id: payment._id, status: { $ne: "success" } },
+      {
+        $set: {
+          status: "success",
+          "razorpay.payment": req.body,
+          "razorpay.status": "captured",
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedPayment) {
+      const existingUser = await User.findById(userId);
+      return res.json({
+        success: true,
+        message: "Wallet top-up already verified",
+        balance: existingUser?.walletBalance ?? 0,
+      });
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      userId,
+      { $inc: { walletBalance: payment.amount } },
+      { new: true }
+    );
+
+    return res.json({
+      success: true,
+      message: `₹${payment.amount} added to wallet successfully`,
+      balance: updatedUser?.walletBalance ?? 0,
+    });
+  } catch (err) {
+    console.error("Verify top-up payment error:", err);
+    return res.status(500).json({
+      success: false,
+      message: "Top-up payment verification failed",
+    });
+  }
+};
+
+// Direct simulated top-up is disabled for security; keep handler returning 400
+export const topupWallet = async (_req, res) => {
+  return res.status(400).json({
+    success: false,
+    message: "Direct simulated wallet top-up is disabled. Please pay via Razorpay.",
+  });
+};
+
+/* ===============================
+   6️⃣ WALLET WITHDRAWAL (PENDING -> ADMIN APPROVE/REJECT)
+================================ */
+export const withdrawWallet = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const numericAmount = Number(req.body.amount);
+    const cleanUpiId = String(req.body.upiId || "").trim();
+
+    if (!Number.isFinite(numericAmount) || numericAmount < 500) {
+      return res.status(400).json({
+        success: false,
+        message: "Minimum withdrawal amount is ₹500",
+      });
+    }
+    if (!cleanUpiId || !cleanUpiId.includes("@")) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid UPI ID is required",
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    // Enforce 500 minimum for ambassadors
+    if (user.isAmbassador && (user.walletBalance || 0) < 500) {
+      return res.status(400).json({
+        success: false,
+        message: "Ambassadors can only withdraw when balance is at least ₹500",
+      });
+    }
+
+    // Atomically hold/deduct balance so duplicate parallel requests cannot double-spend
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: userId, walletBalance: { $gte: numericAmount } },
+      { $inc: { walletBalance: -numericAmount } },
+      { new: true }
+    );
+
+    if (!updatedUser) {
+      return res.status(400).json({
+        success: false,
+        message: "Insufficient wallet balance",
+      });
+    }
+
+    const payment = await Payment.create({
+      user: userId,
+      itemType: "wallet_withdrawal",
+      itemId: userId,
+      amount: numericAmount,
+      paymentMethod: "upi",
+      status: "pending",
+      withdrawalDetails: {
+        upiId: cleanUpiId,
+      },
+    });
+
+    if (updatedUser.mobile) {
+      try {
+        const smsMessage = `Your withdrawal request of Rs.${numericAmount} to ${cleanUpiId} has been submitted and is pending admin approval.`;
+        await sendCustomSms(updatedUser.mobile, smsMessage);
+      } catch (_) {}
+    }
+
+    return res.json({
+      success: true,
+      message: `Withdrawal request of ₹${numericAmount} submitted and pending admin approval`,
+      status: "pending",
+      balance: updatedUser.walletBalance,
+      data: payment,
+    });
+  } catch (err) {
+    console.error("Wallet withdrawal error:", err);
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 /* ===============================
-   6️⃣ WALLET WITHDRAWAL
+   7️⃣ ADMIN WITHDRAWAL MANAGEMENT
 ================================ */
-export const withdrawWallet = async (req, res) => {
+export const getAdminWithdrawals = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const { amount, upiId } = req.body;
+    const { status = "all", search = "" } = req.query;
 
-    if (!amount || amount < 500) {
-      return res.status(400).json({ success: false, message: "Minimum withdrawal amount is ₹500" });
+    const allRequests = await Payment.find({ itemType: "wallet_withdrawal" })
+      .populate("user", "name email mobile walletBalance isAmbassador")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const summary = {
+      total: allRequests.length,
+      pendingCount: 0,
+      pendingAmount: 0,
+      approvedCount: 0,
+      approvedAmount: 0,
+      rejectedCount: 0,
+      rejectedAmount: 0,
+    };
+
+    for (const item of allRequests) {
+      if (item.status === "pending") {
+        summary.pendingCount += 1;
+        summary.pendingAmount += Number(item.amount || 0);
+      } else if (item.status === "success") {
+        summary.approvedCount += 1;
+        summary.approvedAmount += Number(item.amount || 0);
+      } else if (item.status === "rejected") {
+        summary.rejectedCount += 1;
+        summary.rejectedAmount += Number(item.amount || 0);
+      }
     }
-    if (!upiId) {
-      return res.status(400).json({ success: false, message: "UPI ID is required" });
-    }
 
-    const user = await User.findById(userId);
+    const q = String(search).trim().toLowerCase();
+    const filtered = allRequests.filter((item) => {
+      if (status && status !== "all" && item.status !== status) {
+        return false;
+      }
+      if (!q) return true;
 
-    // Enforce 500 minimum for ambassadors
-    if (user.isAmbassador && user.walletBalance < 500) {
-      return res.status(400).json({ success: false, message: "Ambassadors can only withdraw when balance is at least ₹500" });
-    }
+      const userName = String(item.user?.name || "").toLowerCase();
+      const userEmail = String(item.user?.email || "").toLowerCase();
+      const userMobile = String(item.user?.mobile || "").toLowerCase();
+      const upiId = String(item.withdrawalDetails?.upiId || "").toLowerCase();
+      const txRef = String(item.withdrawalDetails?.transactionRef || "").toLowerCase();
 
-    if (user.walletBalance < amount) {
-      return res.status(400).json({ success: false, message: "Insufficient wallet balance" });
-    }
-
-    user.walletBalance -= Number(amount);
-    await user.save();
-
-    await Payment.create({
-      user: userId,
-      itemType: "wallet_withdrawal",
-      itemId: userId,
-      amount: Number(amount),
-      paymentMethod: "upi",
-      status: "success",
-      notes: `Withdrawn to ${upiId}`
+      return (
+        userName.includes(q) ||
+        userEmail.includes(q) ||
+        userMobile.includes(q) ||
+        upiId.includes(q) ||
+        txRef.includes(q)
+      );
     });
 
-    if (user.mobile) {
-      const smsMessage = `Your withdrawal of Rs.${amount} was successful. Remaining balance: Rs.${user.walletBalance}.`;
-      await sendCustomSms(user.mobile, smsMessage);
-    }
-
-    return res.json({
+    return res.status(200).json({
       success: true,
-      message: `Successfully requested withdrawal of ₹${amount} to ${upiId}`,
-      balance: user.walletBalance
+      summary,
+      data: filtered,
     });
   } catch (err) {
-    console.error("Wallet withdrawal error:", err);
+    console.error("Get admin withdrawals error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const approveWithdrawal = async (req, res) => {
+  try {
+    const { transactionRef = "", adminNote = "" } = req.body || {};
+
+    const updated = await Payment.findOneAndUpdate(
+      { _id: req.params.id, itemType: "wallet_withdrawal", status: "pending" },
+      {
+        $set: {
+          status: "success",
+          "withdrawalDetails.transactionRef": String(transactionRef).trim(),
+          "withdrawalDetails.adminNote": String(adminNote).trim(),
+          "withdrawalDetails.processedAt": new Date(),
+        },
+      },
+      { new: true }
+    ).populate("user", "name email mobile walletBalance");
+
+    if (!updated) {
+      const existing = await Payment.findById(req.params.id);
+      if (!existing || existing.itemType !== "wallet_withdrawal") {
+        return res.status(404).json({ success: false, message: "Withdrawal request not found" });
+      }
+      return res.status(400).json({
+        success: false,
+        message: `Withdrawal request is already ${existing.status}`,
+      });
+    }
+
+    if (updated.user?.mobile) {
+      try {
+        const upi = updated.withdrawalDetails?.upiId || "your UPI";
+        const refPart = updated.withdrawalDetails?.transactionRef
+          ? ` (Ref: ${updated.withdrawalDetails.transactionRef})`
+          : "";
+        await sendCustomSms(
+          updated.user.mobile,
+          `Your withdrawal of Rs.${updated.amount} to ${upi} has been approved${refPart}.`
+        );
+      } catch (_) {}
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Withdrawal approved and marked as success",
+      data: updated,
+    });
+  } catch (err) {
+    console.error("Approve withdrawal error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const rejectWithdrawal = async (req, res) => {
+  try {
+    const { adminNote = "Rejected by admin" } = req.body || {};
+    const cleanNote = String(adminNote).trim() || "Rejected by admin";
+
+    const updated = await Payment.findOneAndUpdate(
+      { _id: req.params.id, itemType: "wallet_withdrawal", status: "pending" },
+      {
+        $set: {
+          status: "rejected",
+          failureReason: cleanNote,
+          "withdrawalDetails.adminNote": cleanNote,
+          "withdrawalDetails.processedAt": new Date(),
+        },
+      },
+      { new: true }
+    ).populate("user", "name email mobile walletBalance");
+
+    if (!updated) {
+      const existing = await Payment.findById(req.params.id);
+      if (!existing || existing.itemType !== "wallet_withdrawal") {
+        return res.status(404).json({ success: false, message: "Withdrawal request not found" });
+      }
+      return res.status(400).json({
+        success: false,
+        message: `Withdrawal request is already ${existing.status}`,
+      });
+    }
+
+    const userId = updated.user?._id || updated.user;
+    const refundedUser = await User.findByIdAndUpdate(
+      userId,
+      { $inc: { walletBalance: updated.amount } },
+      { new: true }
+    );
+
+    if (updated.user?.mobile) {
+      try {
+        await sendCustomSms(
+          updated.user.mobile,
+          `Your withdrawal request of Rs.${updated.amount} was rejected. Rs.${updated.amount} has been refunded to your wallet.`
+        );
+      } catch (_) {}
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Withdrawal rejected and ₹${updated.amount} refunded to user wallet`,
+      data: updated,
+      refundedBalance: refundedUser?.walletBalance ?? null,
+    });
+  } catch (err) {
+    console.error("Reject withdrawal error:", err);
     return res.status(500).json({ success: false, message: err.message });
   }
 };

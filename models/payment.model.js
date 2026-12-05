@@ -37,11 +37,17 @@ const paymentSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ["created", "success", "failed"],
+      enum: ["created", "pending", "success", "rejected", "failed"],
       default: "created"
     },
 
     failureReason: { type: String },
+    withdrawalDetails: {
+      upiId: { type: String, trim: true, default: "" },
+      transactionRef: { type: String, trim: true, default: "" },
+      adminNote: { type: String, trim: true, default: "" },
+      processedAt: { type: Date }
+    },
     coupon: {
       code: String,
       discountAmount: Number

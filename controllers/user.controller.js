@@ -822,6 +822,10 @@ export const getMyWallet = async (req, res) => {
       if (payment.itemType === "referral_reward") {
         const referredUser = await User.findById(payment.itemId).select("name");
         itemName = `Referral Reward: ${referredUser?.name || "New User"}`;
+      } else if (payment.itemType === "wallet_deposit") {
+        itemName = "Wallet Top-up";
+      } else if (payment.itemType === "wallet_withdrawal") {
+        itemName = "Wallet Withdrawal";
       } else if (config) {
         const item = await config.model.findById(payment.itemId).select("title name jobTitle planType");
         itemName = item?.title || item?.name || item?.jobTitle || item?.planType || "Deleted Item";
