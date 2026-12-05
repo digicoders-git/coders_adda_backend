@@ -5,16 +5,19 @@ import Job from "../models/job.model.js";
 import Subscription from "../models/subscription.model.js";
 import User from "../models/user.model.js";
 import CourseCategory from "../models/courseCategory.model.js";
+import EbooksCategory from "../models/ebooksCategory.model.js";
 import mongoose from "mongoose";
+
+const SALES_ITEM_TYPES = ["course", "ebook", "job", "subscription", "lecture"];
 
 /* ================= SECTION 1: Get Global Sales Stats ================= */
 export const getSalesDashboardData = async (req, res) => {
   try {
     const { chartFilter = "monthly" } = req.query;
 
-    // 1. Lifetime Stats
+    // 1. Lifetime Stats (only actual product/subscription sales, excluding wallet topups/withdrawals/referrals)
     const lifetimeStats = await Payment.aggregate([
-      { $match: { status: "success" } },
+      { $match: { status: "success", itemType: { $in: SALES_ITEM_TYPES } } },
       {
         $group: {
           _id: "$itemType",
@@ -30,7 +33,8 @@ export const getSalesDashboardData = async (req, res) => {
       course: 0,
       ebook: 0,
       job: 0,
-      subscription: 0
+      subscription: 0,
+      lecture: 0
     };
 
     lifetimeStats.forEach(stat => {
@@ -45,7 +49,7 @@ export const getSalesDashboardData = async (req, res) => {
     if (chartFilter === "monthly") daysBack = 365;
     if (chartFilter === "yearly") daysBack = 3650;
 
-    const matchStage = { status: "success" };
+    const matchStage = { status: "success", itemType: { $in: SALES_ITEM_TYPES } };
     if (chartFilter !== "allTime") {
       const startDate = new Date();
       startDate.setDate(startDate.getDate() - daysBack);
@@ -173,7 +177,7 @@ export const getItemSalesData = async (req, res) => {
     let distribution = [];
     if (itemType === "course" || itemType === "ebook") {
       const model = itemType === "course" ? Course : Ebook;
-      const categoryModel = CourseCategory;
+      const categoryModel = itemType === "course" ? CourseCategory : EbooksCategory;
 
       distribution = await Payment.aggregate([
         { $match: periodMatchStage },
