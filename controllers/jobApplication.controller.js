@@ -10,6 +10,32 @@ const generateApplicationId = () => {
   return 'APP-' + Date.now().toString().slice(-6) + Math.floor(1000 + Math.random() * 9000);
 };
 
+// Parse DOB from DD/MM/YYYY, DD-MM-YYYY, or ISO/YYYY-MM-DD safely
+const parseDob = (dobInput) => {
+  if (!dobInput) return { value: undefined, invalid: false };
+  const raw = String(dobInput).trim();
+  if (!raw) return { value: undefined, invalid: false };
+
+  const ddmmyyyy = raw.match(/^(\d{2})[\/-](\d{2})[\/-](\d{4})$/);
+  if (ddmmyyyy) {
+    const day = Number(ddmmyyyy[1]);
+    const month = Number(ddmmyyyy[2]);
+    const year = Number(ddmmyyyy[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    const isValid =
+      date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month - 1 &&
+      date.getUTCDate() === day;
+    return isValid ? { value: date, invalid: false } : { value: undefined, invalid: true };
+  }
+
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    return { value: undefined, invalid: true };
+  }
+  return { value: parsed, invalid: false };
+};
+
 /* ================= APPLY FOR JOB ================= */
 export const applyForJob = async (req, res) => {
   try {
@@ -56,15 +82,21 @@ export const applyForJob = async (req, res) => {
 
     // 4. Job Access & Limit Deduction Check
     const user = await User.findById(userId).populate('purchaseSubscriptions.subscription');
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
     const isFreeJob = job.priceType === 'free';
     
-    // Safely check if jobId exists in user's purchaseJobs (ObjectId vs string issue)
-    const hasPurchasedDirectly = user.purchaseJobs && user.purchaseJobs.some(id => id.toString() === jobId.toString());
+    // Safely check if jobId exists in user's purchaseJobs or JobEnrollment
+    const hasPurchasedDirectly = Boolean(
+      (user.purchaseJobs && user.purchaseJobs.some(id => id.toString() === jobId.toString())) ||
+      (await JobEnrollment.exists({ user: userId, job: jobId }))
+    );
     
     // Calculate allowed free jobs from active subscriptions
     let totalAllowedFreeJobs = 0;
     const now = new Date();
-    user.purchaseSubscriptions.forEach(sub => {
+    (user.purchaseSubscriptions || []).forEach(sub => {
       if (sub.subscription && sub.endDate > now) {
         totalAllowedFreeJobs += (sub.subscription.freeJobs || 0);
       }
@@ -75,7 +107,7 @@ export const applyForJob = async (req, res) => {
     if (!isFreeJob && !hasPurchasedDirectly) {
       // User hasn't bought it directly, check if they have subscription credits
       if (totalAllowedFreeJobs > 0) {
-        if (user.freeJobUnlocksUsed >= totalAllowedFreeJobs) {
+        if ((user.freeJobUnlocksUsed || 0) >= totalAllowedFreeJobs) {
            return res.status(403).json({ success: false, message: "You have exhausted your free job applies. Please upgrade your plan." });
         }
         // Will deduct credit
@@ -83,6 +115,14 @@ export const applyForJob = async (req, res) => {
       } else {
         return res.status(403).json({ success: false, message: "You need to unlock this job or buy a subscription to apply." });
       }
+    }
+
+    const parsedDob = parseDob(dob);
+    if (parsedDob.invalid) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Date of Birth. Please use DD/MM/YYYY format.",
+      });
     }
 
     // 5. Create Application
@@ -96,10 +136,10 @@ export const applyForJob = async (req, res) => {
       mobile,
       city,
       state,
-      dob: dob ? new Date(dob) : undefined,
-      gender,
+      dob: parsedDob.value,
+      gender: gender || undefined,
       currentJobTitle,
-      experience,
+      experience: experience || undefined,
       totalExperience,
       currentCompany,
       currentSalary,
@@ -115,8 +155,8 @@ export const applyForJob = async (req, res) => {
       gitHub,
       portfolio,
       preferredLocation,
-      workType,
-      relocate,
+      workType: workType || undefined,
+      relocate: relocate || undefined,
       coverLetter,
       status: "Applied",
       statusTimeline: [
@@ -126,7 +166,7 @@ export const applyForJob = async (req, res) => {
 
     // 6. Deduct Free Credit (if used) & Save JobEnrollment
     if (usedFreeCredit) {
-      user.freeJobUnlocksUsed += 1;
+      user.freeJobUnlocksUsed = (user.freeJobUnlocksUsed || 0) + 1;
       await user.save();
     }
 
@@ -178,6 +218,13 @@ export const applyForJob = async (req, res) => {
 
   } catch (error) {
     console.error("Apply Job Error:", error);
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+        error: error.message,
+      });
+    }
     res.status(500).json({ success: false, message: "Server error", error: error.message });
   }
 };

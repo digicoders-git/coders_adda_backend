@@ -63,6 +63,8 @@ import liveSessionRoutes from './routes/liveSession.routes.js';
 import liveClassRoutes from './routes/liveClass.routes.js';
 import srsCallbackRoutes from './routes/srsCallback.routes.js';
 import webhookRoutes from './routes/webhook.routes.js';
+import trainingProgramRoutes from './routes/trainingProgram.routes.js';
+import trainingTypeRoutes from './routes/trainingType.routes.js';
 import http from "http";
 import { initSocket } from "./config/socket.js";
 
@@ -90,7 +92,7 @@ const uploadDir = process.env.UPLOADS_DIR
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
-const subDirs = ["reviews", "blogs", "courses/thumbnails", "courses/videos", "lectures", "users/profile_pictures", "sliders", "certificates/templates", "certificates/issued", "quiz-certificates", "issued-quiz-certificates", "instructors/profile_pictures", "services", "ebooks/pdfs", "ebooks/images", "shorts", "job_applications/resumes", "notifications", "notifications/sounds", "downloads/files", "downloads/images"];
+const subDirs = ["reviews", "blogs", "courses/thumbnails", "courses/videos", "lectures", "users/profile_pictures", "sliders", "certificates/templates", "certificates/issued", "quiz-certificates", "issued-quiz-certificates", "instructors/profile_pictures", "services", "ebooks/pdfs", "ebooks/images", "shorts", "job_applications/resumes", "notifications", "notifications/sounds", "downloads/files", "downloads/images", "training_programs"];
 subDirs.forEach(dir => {
   const fullPath = path.resolve(uploadDir, dir);
   if (!fs.existsSync(fullPath)) fs.mkdirSync(fullPath, { recursive: true });
@@ -156,6 +158,8 @@ app.use('/live-session', liveSessionRoutes)   // Legacy (kept for backward compa
 app.use('/live-class', liveClassRoutes)        // New: SRS-based live class system
 app.use('/internal/srs', srsCallbackRoutes)   // Internal: SRS HTTP callbacks
 app.use('/webhooks', webhookRoutes)
+app.use('/training-programs', trainingProgramRoutes)
+app.use('/training-types', trainingTypeRoutes)
 
 
 // 404 handler

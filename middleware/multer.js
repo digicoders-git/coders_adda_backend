@@ -45,6 +45,8 @@ const storage = multer.diskStorage({
         dest = path.resolve(dest, "downloads/images");
       } else if (req.originalUrl.includes("notification")) {
         dest = path.resolve(dest, "notifications");
+      } else if (req.originalUrl.includes("training-program")) {
+        dest = path.resolve(dest, "training_programs");
       }
     } else if (file.fieldname === "sound" || file.fieldname === "audio") {
       dest = path.resolve(dest, "notifications/sounds");
