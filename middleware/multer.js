@@ -83,6 +83,11 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage });
+const upload = multer({
+  storage,
+  limits: {
+    fieldSize: 25 * 1024 * 1024, // 25MB max per text field (supports long rich HTML content)
+  },
+});
 
 export default upload;

@@ -54,6 +54,7 @@ import ambassadorRoutes from './routes/ambassador.routes.js';
 import certificateRoute from './routes/certificate.routes.js';
 import couponRoutes from './routes/coupon.routes.js';
 import blogRoutes from './routes/blog.routes.js';
+import blogCategoryRoutes from './routes/blogCategory.routes.js';
 import reviewRoutes from './routes/review.routes.js';
 import serviceRoutes from './routes/service.routes.js';
 import supportTicketRouter from './routes/supportTicket.routes.js';
@@ -147,6 +148,7 @@ app.use('/ambassador', ambassadorRoutes)
 app.use('/certificate', certificateRoute)
 app.use('/coupon', couponRoutes)
 app.use('/blog', blogRoutes)
+app.use('/blog-category', blogCategoryRoutes)
 app.use('/review', reviewRoutes)
 app.use('/reviews', reviewRoutes)
 app.use('/service', serviceRoutes)

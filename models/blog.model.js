@@ -7,9 +7,38 @@ const blogSchema = new mongoose.Schema(
       required: [true, "Title is required"],
       trim: true,
     },
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      unique: true,
+      sparse: true,
+    },
     description: {
       type: String,
       required: [true, "Description is required"],
+    },
+    category: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "BlogCategory",
+      default: null,
+    },
+    tags: {
+      type: [String],
+      default: [],
+    },
+    faqs: {
+      type: [
+        {
+          question: { type: String, trim: true, required: true },
+          answer: { type: String, trim: true, required: true },
+        },
+      ],
+      default: [],
+    },
+    views: {
+      type: Number,
+      default: 0,
     },
     image: {
       public_id: {
