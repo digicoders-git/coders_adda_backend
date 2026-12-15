@@ -11,10 +11,15 @@ import upload from "../middleware/multer.js";
 
 const serviceRoutes = express.Router();
 
-serviceRoutes.post("/create", upload.single("icon"), createService);
+const serviceImageUpload = upload.fields([
+  { name: "image", maxCount: 1 },
+  { name: "icon", maxCount: 1 },
+]);
+
+serviceRoutes.post("/create", serviceImageUpload, createService);
 serviceRoutes.get("/get", getAllServices);
 serviceRoutes.get("/get/:id", getSingleService);
-serviceRoutes.put("/update/:id", upload.single("icon"), updateService);
+serviceRoutes.put("/update/:id", serviceImageUpload, updateService);
 serviceRoutes.delete("/delete/:id", deleteService);
 serviceRoutes.patch("/toggle-status/:id", toggleServiceStatus);
 

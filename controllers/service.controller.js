@@ -3,29 +3,70 @@ import fs from "fs";
 import path from "path";
 import cloudinary from "../config/cloudinary.js"; // removed
 
+const parseFeaturesInput = (raw) => {
+  if (raw === undefined) return undefined;
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => String(item).trim()).filter(Boolean);
+        }
+      } catch (e) {
+        // Fallback to comma-separated parsing
+      }
+    }
+    return trimmed
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+};
+
+const getUploadedServiceFile = (req) =>
+  req.file || req.files?.image?.[0] || req.files?.icon?.[0] || null;
+
 /* ================= CREATE SERVICE ================= */
 export const createService = async (req, res) => {
   try {
-    const { title, description, displayPlatform, status } = req.body;
+    const { title, description, category, badge, features, displayPlatform, status, isActive } = req.body;
 
+    const uploadedFile = getUploadedServiceFile(req);
     let icon = {};
-    if (req.file) {
+    if (uploadedFile) {
       const baseUrl = process.env.BASE_URL || `${req.protocol}://${req.get("host")}`;
-      const localUrl = `${baseUrl}/uploads/services/${req.file.filename}`;
+      const localUrl = `${baseUrl}/uploads/services/${uploadedFile.filename}`;
 
       icon = {
         url: localUrl,
         localUrl: localUrl,
-        public_id: req.file.path
+        public_id: uploadedFile.path
       };
     }
+
+    const parsedFeatures = parseFeaturesInput(features);
+    const activeFlag =
+      isActive !== undefined
+        ? isActive === true || isActive === "true"
+        : status !== undefined
+          ? status === "Active" || status === true || status === "true"
+          : true;
 
     const service = await Service.create({
       title,
       description,
+      ...(category !== undefined && { category }),
+      ...(badge !== undefined && { badge }),
+      ...(parsedFeatures !== undefined && { features: parsedFeatures }),
       icon,
       displayPlatform: displayPlatform || "both",
-      isActive: status === "Active" || status === true || status === "true" ? true : false
+      isActive: activeFlag
     });
 
     return res.status(201).json({
@@ -102,17 +143,18 @@ export const getSingleService = async (req, res) => {
 export const updateService = async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, description, displayPlatform, status } = req.body;
+    const { title, description, category, badge, features, displayPlatform, status } = req.body;
 
     const service = await Service.findById(id);
     if (!service) {
       return res.status(404).json({ success: false, message: "Service not found" });
     }
 
+    const uploadedFile = getUploadedServiceFile(req);
     let icon = service.icon;
-    if (req.file) {
+    if (uploadedFile) {
       const baseUrl = process.env.BASE_URL || `${req.protocol}://${req.get("host")}`;
-      const localUrl = `${baseUrl}/uploads/services/${req.file.filename}`;
+      const localUrl = `${baseUrl}/uploads/services/${uploadedFile.filename}`;
 
       // delete old locally
       if (service.icon?.public_id && fs.existsSync(service.icon.public_id)) {
@@ -122,12 +164,17 @@ export const updateService = async (req, res) => {
       icon = {
         url: localUrl,
         localUrl: localUrl,
-        public_id: req.file.path
+        public_id: uploadedFile.path
       };
     }
 
     service.title = title !== undefined ? title : service.title;
     service.description = description !== undefined ? description : service.description;
+    if (category !== undefined) service.category = category;
+    if (badge !== undefined) service.badge = badge;
+    if (features !== undefined) {
+      service.features = parseFeaturesInput(features) || [];
+    }
     service.displayPlatform = displayPlatform !== undefined ? displayPlatform : service.displayPlatform;
     if (status !== undefined) {
       service.isActive = status === "Active" || status === true || status === "true";

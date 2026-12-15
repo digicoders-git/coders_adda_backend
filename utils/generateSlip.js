@@ -44,18 +44,18 @@ export const generateSlipBuffer = async (payment, user) => {
           const logoData = fs.readFileSync(logoPath);
           const logoBase64 = logoData.toString('base64');
           
-          // Image dimensions (adjust as needed based on actual aspect ratio)
-          const imgWidth = 200;
-          const imgHeight = 60;
-          
-          doc.addImage(logoBase64, 'PNG', (pageWidth - imgWidth) / 2, 40, imgWidth, imgHeight);
-          y = 120; // adjust y below logo
+          // Image dimensions matching the 8:3 (1024x384) logo aspect ratio
+          const imgWidth = 216;
+          const imgHeight = 81;
+
+          doc.addImage(logoBase64, 'PNG', (pageWidth - imgWidth) / 2, 32, imgWidth, imgHeight);
+          y = 122; // adjust y below logo
         } else {
           // Fallback to text
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(36);
           doc.setTextColor(26, 86, 219); // #1a56db
-          doc.text('CODERS {ADDA}', pageWidth / 2, y, { align: 'center' });
+          doc.text('Coders {Adda}', pageWidth / 2, y, { align: 'center' });
         }
       } catch (err) {
         console.error("Logo load error:", err);
@@ -195,8 +195,8 @@ export const generateSlipBuffer = async (payment, user) => {
       
       const bY = pageHeight - barHeight + 20;
       doc.text('www.codersadda.com', 40, bY);
-      doc.text('+91 1234567890', 40, bY + 15);
-      doc.text('support@codersadda.com', 40, bY + 30);
+      doc.text('+91 9198483820', 40, bY + 15);
+      doc.text('info@codersadda.com', 40, bY + 30);
       
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(14);
