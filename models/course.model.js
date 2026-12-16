@@ -126,6 +126,11 @@ const courseSchema = new mongoose.Schema({
     default: false
   },
 
+  displayOrder: {
+    type: Number,
+    default: 0
+  },
+
   certificateTemplate: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "CertificateTemplate"

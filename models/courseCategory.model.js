@@ -24,6 +24,10 @@ const courseCategorySchema = new mongoose.Schema({
   isActive: {
     type: Boolean,
     default: false
+  },
+  displayOrder: {
+    type: Number,
+    default: 0
   }
 }, { timestamps: true });
 

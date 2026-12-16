@@ -6,7 +6,7 @@ const BASE_URL = process.env.BASE_URL || "http://localhost:3900";
 /* ================= CREATE ================= */
 export const createCategory = async (req, res) => {
   try {
-    const { name, description, displayPlatform, status } = req.body;
+    const { name, description, displayPlatform, status, displayOrder } = req.body;
     let image = {};
 
     if (!name) {
@@ -34,7 +34,8 @@ export const createCategory = async (req, res) => {
       description,
       image,
       displayPlatform: displayPlatform || "both",
-      isActive: status === "Active" || status === true || status === "true" ? true : false
+      isActive: status === "Active" || status === true || status === "true" ? true : false,
+      displayOrder: Number(displayOrder) || 0
     });
 
     return res.status(201).json({
@@ -81,7 +82,7 @@ export const getAllCategories = async (req, res) => {
     const skip = (page - 1) * limit;
 
     const data = await CourseCategory.find(filter)
-      .sort({ createdAt: -1 })
+      .sort({ displayOrder: 1, createdAt: -1 })
       .skip(skip)
       .limit(Number(limit));
 
@@ -133,7 +134,7 @@ export const getSingleCategory = async (req, res) => {
 export const updateCategory = async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, isActive, displayPlatform, description } = req.body;
+    const { name, isActive, displayPlatform, description, displayOrder } = req.body;
 
     const category = await CourseCategory.findById(id);
     if (!category) {
@@ -146,6 +147,7 @@ export const updateCategory = async (req, res) => {
       category.isActive = isActive === true || isActive === "true";
     }
     if (description !== undefined) category.description = description;
+    if (displayOrder !== undefined) category.displayOrder = Number(displayOrder) || 0;
 
     // Handle Image Update
     if (req.file) {
@@ -228,6 +230,7 @@ export const getCategoriesWithCourseCount = async (req, res) => {
         $project: {
           name: 1,
           isActive: 1,
+          displayOrder: 1,
           courseCount: { $size: "$courses" }
         }
       },
@@ -237,7 +240,7 @@ export const getCategoriesWithCourseCount = async (req, res) => {
         }
       },
       {
-        $sort: { courseCount: -1 }
+        $sort: { displayOrder: 1, courseCount: -1 }
       }
     ]);
 
@@ -279,7 +282,7 @@ export const getCoursesByCategoryName = async (req, res) => {
     const courses = await Course.find({ category: category._id, isActive: true })
       .populate("instructor", "fullName role")
       .populate("category", "name")
-      .sort({ createdAt: -1 });
+      .sort({ displayOrder: 1, createdAt: -1 });
 
     return res.status(200).json({
       success: true,

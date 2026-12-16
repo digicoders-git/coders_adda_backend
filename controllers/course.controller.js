@@ -28,6 +28,7 @@ export const createCourse = async (req, res) => {
       badge,
       displayPlatform,
       duration,
+      displayOrder,
       isActive
 
     } = req.body;
@@ -82,6 +83,7 @@ export const createCourse = async (req, res) => {
       badge,
       displayPlatform: displayPlatform || "both",
       duration: req.body.duration || duration,
+      displayOrder: Number(displayOrder) || 0,
 
       whatYouWillLearn: safeJsonParse(whatYouWillLearn),
 
@@ -191,7 +193,7 @@ export const getAllCourses = async (req, res) => {
     const rawCourses = await Course.find(filter)
       .populate("instructor", "fullName role profilePicture")
       .populate("category", "name")
-      .sort({ createdAt: -1 })
+      .sort({ displayOrder: 1, createdAt: -1 })
       .skip(skip)
       .limit(Number(limit))
       .lean();
@@ -397,6 +399,7 @@ export const updateCourse = async (req, res) => {
       badge,
       displayPlatform,
       duration,
+      displayOrder,
       certificateTemplate
     } = req.body;
 
@@ -425,6 +428,9 @@ export const updateCourse = async (req, res) => {
     if (badge !== undefined) course.badge = badge;
     if (req.body.duration !== undefined) {
       course.duration = String(req.body.duration);
+    }
+    if (displayOrder !== undefined) {
+      course.displayOrder = Number(displayOrder) || 0;
     }
 
 

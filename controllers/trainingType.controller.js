@@ -11,7 +11,7 @@ const buildSlug = (name) =>
 /* ================= CREATE TRAINING TYPE ================= */
 export const createTrainingType = async (req, res) => {
   try {
-    const { name, description, isActive } = req.body;
+    const { name, description, isActive, displayOrder } = req.body;
 
     if (!name || !String(name).trim()) {
       return res.status(400).json({
@@ -42,6 +42,7 @@ export const createTrainingType = async (req, res) => {
       slug,
       description: (description || "").trim(),
       isActive: isActive !== undefined ? Boolean(isActive) : true,
+      displayOrder: Number(displayOrder) || 0,
     });
 
     return res.status(201).json({
@@ -72,7 +73,7 @@ export const getAllTrainingTypes = async (req, res) => {
       filter.isActive = isActive === "true" || isActive === true;
     }
 
-    const types = await TrainingType.find(filter).sort({ createdAt: -1 });
+    const types = await TrainingType.find(filter).sort({ displayOrder: 1, createdAt: 1 });
 
     return res.status(200).json({
       success: true,
@@ -91,7 +92,7 @@ export const getAllTrainingTypes = async (req, res) => {
 /* ================= UPDATE TRAINING TYPE ================= */
 export const updateTrainingType = async (req, res) => {
   try {
-    const { name, description, isActive } = req.body;
+    const { name, description, isActive, displayOrder } = req.body;
     const trainingType = await TrainingType.findById(req.params.id);
 
     if (!trainingType) {
@@ -127,6 +128,10 @@ export const updateTrainingType = async (req, res) => {
 
     if (isActive !== undefined) {
       trainingType.isActive = Boolean(isActive);
+    }
+
+    if (displayOrder !== undefined) {
+      trainingType.displayOrder = Number(displayOrder) || 0;
     }
 
     await trainingType.save();

@@ -24,6 +24,10 @@ const trainingTypeSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    displayOrder: {
+      type: Number,
+      default: 0,
+    },
   },
   { timestamps: true }
 );

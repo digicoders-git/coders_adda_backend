@@ -238,7 +238,10 @@ export const applyForJob = async (req, res) => {
 export const getMyApplications = async (req, res) => {
   try {
     const applications = await JobApplication.find({ userId: req.user._id })
-      .populate("jobId", "jobTitle companyName location salaryPackage")
+      .populate(
+        "jobId",
+        "jobTitle companyName location salaryPackage jobCategory workType requiredExperience priceType bannerImage"
+      )
       .sort({ createdAt: -1 });
 
     res.status(200).json({
