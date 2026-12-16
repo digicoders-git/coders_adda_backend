@@ -32,7 +32,7 @@ const storage = multer.diskStorage({
       } else if (req.originalUrl.includes("download") || req.originalUrl.includes("material")) {
         dest = path.resolve(dest, "downloads/files");
       }
-    } else if (file.fieldname === "image") {
+    } else if (file.fieldname === "image" || file.fieldname === "bannerImage") {
       if (req.originalUrl.includes("slider")) {
         dest = path.resolve(dest, "sliders");
       } else if (req.originalUrl.includes("review")) {
@@ -49,6 +49,8 @@ const storage = multer.diskStorage({
         dest = path.resolve(dest, "training_programs");
       } else if (req.originalUrl.includes("service")) {
         dest = path.resolve(dest, "services");
+      } else if (req.originalUrl.includes("job")) {
+        dest = path.resolve(dest, "jobs");
       }
     } else if (file.fieldname === "sound" || file.fieldname === "audio") {
       dest = path.resolve(dest, "notifications/sounds");

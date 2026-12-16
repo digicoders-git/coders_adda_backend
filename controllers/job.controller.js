@@ -1,3 +1,4 @@
+import fs from "fs";
 import Job from "../models/job.model.js";
 import JobEnrollment from "../models/jobEnrollment.model.js";
 import jwt from "jsonwebtoken";
@@ -9,6 +10,29 @@ import {
   isSubscriptionEntryActive,
   syncUserSubscriptionsWithPurchases
 } from "../utils/subscriptionStatus.js";
+
+const getJobBannerFile = (req) =>
+  req.file || req.files?.image?.[0] || req.files?.bannerImage?.[0] || null;
+
+const buildJobBannerPayload = (req) => {
+  const file = getJobBannerFile(req);
+  if (!file) return null;
+  const baseUrl = process.env.BASE_URL || `${req.protocol}://${req.get("host")}`;
+  const localUrl = `${baseUrl}/uploads/jobs/${file.filename}`;
+  return {
+    url: localUrl,
+    localUrl,
+    public_id: file.path
+  };
+};
+
+const safeDeleteLocalFile = (filePath) => {
+  if (filePath && fs.existsSync(filePath)) {
+    try {
+      fs.unlinkSync(filePath);
+    } catch (_) {}
+  }
+};
 
 /* ================= CREATE JOB ================= */
 export const createJob = async (req, res) => {
@@ -60,6 +84,8 @@ export const createJob = async (req, res) => {
       }
     }
 
+    const bannerImage = buildJobBannerPayload(req) || { url: "", localUrl: "", public_id: "" };
+
     const job = await Job.create({
       jobTitle,
       jobCategory,
@@ -76,8 +102,9 @@ export const createJob = async (req, res) => {
       companyMobile,
       companyWebsite,
       jobStatus,
-      price: price || 0,
-      priceType: priceType || "free"
+      price: Number(price) || 0,
+      priceType: priceType || "free",
+      bannerImage
     });
 
     // 🚀 Send Broadcast Notification
@@ -138,7 +165,8 @@ export const updateJob = async (req, res) => {
       companyWebsite,
       jobStatus,
       price,
-      priceType
+      priceType,
+      removeBanner
     } = req.body;
 
     if (jobTitle !== undefined) job.jobTitle = jobTitle;
@@ -157,6 +185,15 @@ export const updateJob = async (req, res) => {
     if (jobStatus !== undefined) job.jobStatus = jobStatus;
     if (price !== undefined) job.price = price;
     if (priceType !== undefined) job.priceType = priceType;
+
+    const newBanner = buildJobBannerPayload(req);
+    if (newBanner) {
+      safeDeleteLocalFile(job.bannerImage?.public_id);
+      job.bannerImage = newBanner;
+    } else if (removeBanner === "true" || removeBanner === true) {
+      safeDeleteLocalFile(job.bannerImage?.public_id);
+      job.bannerImage = { url: "", localUrl: "", public_id: "" };
+    }
 
     if (requiredSkills !== undefined) {
       if (Array.isArray(requiredSkills)) {
@@ -188,6 +225,7 @@ export const deleteJob = async (req, res) => {
       return res.status(404).json({ message: "Job not found" });
     }
 
+    safeDeleteLocalFile(job.bannerImage?.public_id);
     await job.deleteOne();
 
     res.json({ success: true, message: "Job deleted successfully" });

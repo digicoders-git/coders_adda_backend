@@ -97,6 +97,11 @@ const jobSchema = new mongoose.Schema(
       type: String,
       enum: ["free", "paid"],
       default: "free"
+    },
+    bannerImage: {
+      url: { type: String, default: "" },
+      localUrl: { type: String, default: "" },
+      public_id: { type: String, default: "" }
     }
   },
   { timestamps: true }
