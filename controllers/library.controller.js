@@ -5,6 +5,7 @@ import {
   isSubscriptionEntryActive,
   syncUserSubscriptionsWithPurchases
 } from "../utils/subscriptionStatus.js";
+import { getUserCourseVideoProgress } from "../utils/courseProgress.js";
 
 export const getMyLibrary = async (req, res) => {
   try {
@@ -129,9 +130,15 @@ export const getMyLibrary = async (req, res) => {
           })
         );
 
+        const videoStats = await getUserCourseVideoProgress(userId, course._id);
+
         return {
           ...course,
-          curriculum: topicsWithLectures
+          curriculum: topicsWithLectures,
+          progress: Number((videoStats.progress / 100).toFixed(4)),
+          progressPercentage: videoStats.progress,
+          totalVideos: videoStats.totalVideos,
+          completedVideos: videoStats.completedVideos
         };
       })
     );
