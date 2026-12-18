@@ -2,6 +2,14 @@ import mongoose from 'mongoose';
 
 const supportTicketSchema = new mongoose.Schema(
   {
+    ticketToken: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      uppercase: true,
+      index: true,
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

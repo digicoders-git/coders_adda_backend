@@ -1,8 +1,30 @@
+import crypto from 'crypto';
 import { SupportTicket } from '../models/supportTicket.model.js';
 import User from '../models/user.model.js';
 import admin from '../config/firebase.js';
 import { Notification } from '../models/notification.model.js';
 import { processNotification } from './notification.controller.js';
+
+const generateUniqueTicketToken = async () => {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const num = crypto.randomInt(100000, 1000000);
+    const candidate = `DCT-${num}`;
+    const exists = await SupportTicket.exists({ ticketToken: candidate });
+    if (!exists) return candidate;
+  }
+  const hex = crypto.randomBytes(4).toString('hex').toUpperCase();
+  return `DCT-${hex}`;
+};
+
+const ensureTicketTokens = async (tickets = []) => {
+  for (const ticket of tickets) {
+    if (!ticket.ticketToken) {
+      ticket.ticketToken = await generateUniqueTicketToken();
+      await ticket.save();
+    }
+  }
+  return tickets;
+};
 
 // Create a new support ticket (App user or guest)
 export const createSupportTicket = async (req, res) => {
@@ -30,7 +52,10 @@ export const createSupportTicket = async (req, res) => {
       }
     }
 
+    const ticketToken = await generateUniqueTicketToken();
+
     const newTicket = await SupportTicket.create({
+      ticketToken,
       userId,
       name: userName || 'Anonymous Student',
       email: userEmail || 'Not Provided',
@@ -43,7 +68,7 @@ export const createSupportTicket = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: 'Support ticket submitted successfully.',
+      message: `Support ticket submitted successfully. Token: ${ticketToken}`,
       data: newTicket,
     });
   } catch (error) {
@@ -61,6 +86,14 @@ export const getAllSupportTickets = async (req, res) => {
   try {
     const { status, category, search, page = 1, limit = 20 } = req.query;
 
+    // Backfill legacy tickets missing a DCT token so every ticket is searchable
+    const missingTokens = await SupportTicket.find({
+      $or: [{ ticketToken: { $exists: false } }, { ticketToken: null }, { ticketToken: '' }],
+    }).limit(50);
+    if (missingTokens.length > 0) {
+      await ensureTicketTokens(missingTokens);
+    }
+
     const query = {};
 
     if (status && status !== 'All') {
@@ -72,11 +105,14 @@ export const getAllSupportTickets = async (req, res) => {
     }
 
     if (search) {
+      const cleanSearch = String(search).trim();
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { subject: { $regex: search, $options: 'i' } },
-        { message: { $regex: search, $options: 'i' } },
+        { ticketToken: { $regex: cleanSearch, $options: 'i' } },
+        { name: { $regex: cleanSearch, $options: 'i' } },
+        { email: { $regex: cleanSearch, $options: 'i' } },
+        { mobile: { $regex: cleanSearch, $options: 'i' } },
+        { subject: { $regex: cleanSearch, $options: 'i' } },
+        { message: { $regex: cleanSearch, $options: 'i' } },
       ];
     }
 
@@ -85,6 +121,8 @@ export const getAllSupportTickets = async (req, res) => {
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
+
+    await ensureTicketTokens(tickets);
 
     res.status(200).json({
       success: true,
@@ -131,10 +169,11 @@ export const updateSupportTicketStatus = async (req, res) => {
       try {
         const ticketUser = await User.findById(ticket.userId);
         if (ticketUser) {
+          const tokenPrefix = ticket.ticketToken ? `[${ticket.ticketToken}] ` : '';
           const title = status === 'Resolved' ? "Support Ticket Resolved ✅" : "Support Ticket Update 📩";
           const body = status === 'Resolved' 
-            ? `Your ticket "${ticket.subject}" has been marked as resolved.` 
-            : `Your ticket "${ticket.subject}" has a new update!`;
+            ? `${tokenPrefix}Your ticket "${ticket.subject}" has been marked as resolved.` 
+            : `${tokenPrefix}Your ticket "${ticket.subject}" has a new update!`;
 
           const notification = new Notification({
             title,
@@ -209,6 +248,7 @@ export const getMySupportTickets = async (req, res) => {
     }
 
     const tickets = await SupportTicket.find(query).sort({ createdAt: -1 });
+    await ensureTicketTokens(tickets);
 
     res.status(200).json({
       success: true,
