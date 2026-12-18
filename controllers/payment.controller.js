@@ -9,6 +9,16 @@ import { generateSlipBuffer } from "../utils/generateSlip.js";
 import { sendCustomSms } from "../utils/sendSms.js";
 import { calculateInstructorEarning } from "../utils/earningHandler.js";
 
+const sanitizeFailureReason = (raw, fallback = "Payment cancelled / failed") => {
+  if (raw === undefined || raw === null) return fallback;
+  const str = String(raw).trim();
+  const lower = str.toLowerCase();
+  if (!str || lower === "undefined" || lower === "null") {
+    return fallback;
+  }
+  return str;
+};
+
 /* ===============================
    1️⃣ CREATE ORDER
 ================================ */
@@ -222,10 +232,14 @@ export const recordPaymentFailure = async (req, res) => {
       return res.status(404).json({ message: "Payment record not found" });
     }
 
+    const cleanReason =
+      sanitizeFailureReason(error_description, "") ||
+      sanitizeFailureReason(error_reason, "Payment cancelled by user");
+
     payment.status = "failed";
     payment.razorpay.status = "failed";
     payment.razorpay.payment = { id: razorpay_payment_id, error: req.body };
-    payment.failureReason = error_description || error_reason || "Payment Cancelled / Failed";
+    payment.failureReason = cleanReason;
 
     await payment.save();
 
@@ -804,12 +818,18 @@ export const downloadTransactionSlip = async (req, res) => {
 export const getMyPaymentHistory = async (req, res) => {
   try {
     const userId = req.user._id;
-    const payments = await Payment.find({ user: userId })
+    const payments = await Payment.find({
+      user: userId,
+      status: { $ne: "created" }
+    })
       .sort({ createdAt: -1 })
       .lean();
       
     // Attach item details for frontend
     for (let p of payments) {
+      if (p.status === "failed") {
+        p.failureReason = sanitizeFailureReason(p.failureReason, "Payment cancelled / failed");
+      }
       p.itemDetails = { title: p.itemType.toUpperCase() };
       
       try {

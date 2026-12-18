@@ -660,7 +660,7 @@ export const addCourseReview = async (req, res) => {
       comment: comment || "",
       rating: Number(rating) || 5,
       createdAt: new Date(),
-      isApproved: false
+      isApproved: true
     });
 
     await course.save();

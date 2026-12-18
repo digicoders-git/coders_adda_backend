@@ -23,12 +23,12 @@ export const createReview = async (req, res) => {
       description,
       image,
       displayPlatform: displayPlatform || "both",
-      isActive: status === "Active" || status === true || status === "true" ? true : false
+      isActive: status === "Disabled" || status === false || status === "false" ? false : true
     });
 
     return res.status(201).json({
       success: true,
-      message: "Review submitted successfully! It will be visible after admin approval.",
+      message: "Review submitted successfully!",
       review
     });
   } catch (error) {
