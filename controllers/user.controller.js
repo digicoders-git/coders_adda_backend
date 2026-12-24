@@ -133,56 +133,8 @@ export const verifyMobileOtp = async (req, res) => {
       });
     }
 
-    // --- Device Approval Logic ---
-    if (deviceId && user.currentDeviceId && user.currentDeviceId !== deviceId) {
-      if (!user.loginApproval || user.loginApproval.status !== 'approved' || user.loginApproval.requestedDeviceId !== deviceId) {
-        
-        // Check if approval was just requested and we're polling
-        if (user.loginApproval && user.loginApproval.status === 'pending' && user.loginApproval.requestedDeviceId === deviceId) {
-           return res.status(200).json({
-             success: false,
-             waitingForApproval: true,
-             message: "Waiting for approval from other device..."
-           });
-        }
-
-        // Initialize approval request
-        user.loginApproval = {
-          status: 'pending',
-          requestedDeviceId: deviceId,
-          requestedAt: new Date()
-        };
-        await user.save();
-
-        if (user.fcmToken) {
-          const message = {
-            data: {
-              type: 'LOGIN_APPROVAL_REQUEST',
-              requestedDeviceId: deviceId,
-              title: "Login Attempt",
-              body: "Another device is trying to log into your account. Allow and logout?"
-            },
-            token: user.fcmToken
-          };
-          try {
-            await admin.messaging().send(message);
-          } catch (err) {
-            console.error("FCM error during login approval:", err);
-          }
-        }
-        
-        return res.status(200).json({
-          success: false,
-          waitingForApproval: true,
-          message: "Approval request sent to your other device."
-        });
-      } else {
-        // It was approved. Clear the approval state and proceed
-        user.loginApproval = { status: null, requestedDeviceId: null, requestedAt: null };
-      }
-    }
-
-    // Update currentDeviceId and fcmToken
+    // Clear any stale login approval state and update active device + FCM token directly
+    user.loginApproval = { status: null, requestedDeviceId: null, requestedAt: null };
     if (deviceId) user.currentDeviceId = deviceId;
     if (fcmToken) user.fcmToken = fcmToken;
 

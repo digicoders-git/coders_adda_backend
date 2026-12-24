@@ -222,7 +222,7 @@ export const processNotification = async (notification) => {
 
     if (tokens.length > 0) {
       const isCustomSound = notification.sound && notification.sound !== 'default';
-      const channelId = isCustomSound ? 'codersadda_custom_sound_v3' : 'codersadda_notifications';
+      const channelId = isCustomSound ? 'codersadda_custom_sound_v4' : 'codersadda_notifications';
 
       const message = {
         notification: {
@@ -239,6 +239,7 @@ export const processNotification = async (notification) => {
           priority: 'high',
           notification: {
             channelId: channelId,
+            sound: isCustomSound ? 'alert_sound' : 'default',
             defaultSound: !isCustomSound,
             defaultVibrateTimings: true,
           }
